@@ -1,0 +1,271 @@
+
+import asyncio
+import logging
+
+from playwright.sync_api import (
+    sync_playwright,
+    TimeoutError as PlaywrightTimeoutError
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+# ==========================================
+# 1. MAXSUS XATOLIKLAR
+# ==========================================
+
+class PortalAuthenticationError(Exception):
+    """Portal login yoki parolni qabul qilmagan holat."""
+    pass
+
+
+# ==========================================
+# 2. PORTAL SOZLAMALARI
+# ==========================================
+
+BASE_URL = "https://uz.do-kazankiu.ru"
+
+
+def get_login_url(lang="uz"):
+    if lang not in ("uz", "ru"):
+        lang = "uz"
+
+    return f"{BASE_URL}/{lang}/auth"
+
+
+def get_schedule_url(lang="uz"):
+    if lang not in ("uz", "ru"):
+        lang = "uz"
+
+    return f"{BASE_URL}/{lang}/profile/lesson-schedule"
+
+
+# ==========================================
+# 3. YORDAMCHI FUNKSIYALAR
+# ==========================================
+
+def wait_for_schedule(page, timeout=10000):
+    """
+    Jadval elementi ko'rinishini kutadi.
+    Topilsa True, vaqt tugasa False qaytaradi.
+    """
+
+    try:
+        page.locator(".weekly-schedule").wait_for(
+            state="visible",
+            timeout=timeout
+        )
+        return True
+
+    except PlaywrightTimeoutError:
+        return False
+
+
+def is_login_form_visible(page):
+    """
+    Login sahifasi hali ochiq ekanini tekshiradi.
+    """
+
+    try:
+        return page.locator("#email_input").is_visible()
+
+    except Exception:
+        return False
+
+
+# ==========================================
+# 4. PORTALGA ULANISH
+# ==========================================
+
+def get_portal_schedule_sync(username, password, lang="uz"):
+    """
+    Universitet portaliga foydalanuvchi login-paroli orqali kiradi
+    va shaxsiy dars jadvalining HTML kodini qaytaradi.
+    """
+
+    browser = None
+    context = None
+
+    try:
+        with sync_playwright() as playwright:
+
+            try:
+                # 1. Brauzerni ishga tushirish
+                browser = playwright.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage"
+                    ]
+                )
+
+                context = browser.new_context()
+
+                page = context.new_page()
+
+                page.set_default_timeout(15000)
+
+                schedule_url = get_schedule_url(lang)
+                login_url = get_login_url(lang)
+
+                # ==========================================
+                # 2. AVVAL JADVAL SAHIFASINI OCHISH
+                # ==========================================
+
+                page.goto(
+                    schedule_url,
+                    wait_until="domcontentloaded",
+                    timeout=30000
+                )
+
+                if not wait_for_schedule(page, timeout=5000):
+
+                    # ==========================================
+                    # 3. LOGIN SAHIFASINI OCHISH
+                    # ==========================================
+
+                    page.goto(
+                        login_url,
+                        wait_until="domcontentloaded",
+                        timeout=30000
+                    )
+
+                    # Login maydoni ko'rinishini kutish
+                    try:
+                        page.locator("#email_input").wait_for(
+                            state="visible",
+                            timeout=15000
+                        )
+
+                    except PlaywrightTimeoutError:
+                        raise RuntimeError(
+                            "Portal login sahifasi yoki login maydoni "
+                            "ochilmadi."
+                        )
+
+                    # ==========================================
+                    # 4. LOGIN VA PAROLNI KIRITISH
+                    # ==========================================
+
+                    page.locator("#email_input").fill(username)
+
+                    page.locator("#homeSignupLastName").fill(password)
+
+                    # ==========================================
+                    # 5. KIRISH TUGMASINI BOSISH
+                    # ==========================================
+
+                    page.locator(
+                        "#reg-form button[type='submit']"
+                    ).click()
+
+                    # ==========================================
+                    # 6. JADVAL YUKLANISHINI TEKSHIRISH
+                    # ==========================================
+
+                    if not wait_for_schedule(page, timeout=15000):
+
+                        # Jadval sahifasiga qayta o'tamiz
+                        page.goto(
+                            schedule_url,
+                            wait_until="domcontentloaded",
+                            timeout=30000
+                        )
+
+                        if not wait_for_schedule(
+                            page,
+                            timeout=15000
+                        ):
+
+                            # Login formasi hali ochiqmi?
+                            if is_login_form_visible(page):
+                                raise PortalAuthenticationError(
+                                    "Universitet portali login yoki "
+                                    "parolni qabul qilmadi."
+                                )
+
+                            raise RuntimeError(
+                                "Portalga kirish amalga oshmadi yoki "
+                                "dars jadvali sahifasi ochilmadi."
+                            )
+
+                # ==========================================
+                # 7. JADVAL HTML KODINI OLISH
+                # ==========================================
+
+                schedule_html = page.content()
+
+                # HTML ichida jadval mavjudligini tekshirish
+                if not page.locator(
+                    ".weekly-schedule"
+                ).is_visible():
+
+                    raise RuntimeError(
+                        "Jadval sahifasi ochildi, lekin jadval topilmadi."
+                    )
+
+                return schedule_html
+
+            finally:
+
+                # ==========================================
+                # 8. BRAUZERNI TO'G'RI YOPISH
+                # ==========================================
+
+                if context:
+                    try:
+                        context.close()
+
+                    except Exception:
+                        logger.warning(
+                            "Brauzer kontekstini yopishda xatolik."
+                        )
+
+                if browser:
+                    try:
+                        browser.close()
+
+                    except Exception:
+                        logger.warning(
+                            "Brauzerni yopishda xatolik."
+                        )
+
+    except PortalAuthenticationError:
+        # Login yoki parol xatosini alohida uzatamiz
+        raise
+
+    except PlaywrightTimeoutError as error:
+        logger.warning(
+            "Universitet portalida kutish vaqti tugadi: %s",
+            error
+        )
+
+        raise RuntimeError(
+            "Universitet portali o'z vaqtida javob bermadi. "
+            "Keyinroq qayta urinib ko'ring."
+        ) from error
+
+    except Exception:
+        logger.exception(
+            "Universitet portaliga ulanishda xatolik yuz berdi."
+        )
+        raise
+
+
+# ==========================================
+# 5. ASINXRON PORTAL FUNKSIYASI
+# ==========================================
+
+async def get_portal_schedule(username, password, lang="uz"):
+    """
+    Sinxron Playwright kodini alohida threadda bajaradi.
+    Aiogram event loop bloklanib qolmaydi.
+    """
+
+    return await asyncio.to_thread(
+        get_portal_schedule_sync,
+        username,
+        password,
+        lang
+    )

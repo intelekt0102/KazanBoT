@@ -1,0 +1,5 @@
+aiogram==3.22.0
+playwright==1.64.1
+beautifulsoup4==4.14.2
+asyncpg==0.30.0
+cryptography==46.0.3
