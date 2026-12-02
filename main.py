@@ -121,6 +121,9 @@ def describe_update(update):
     return None, None, None
 
 
+HANDLER_TIMEOUT = 180  # soniya: bitta handler shundan uzoq ishlamasin
+
+
 class SerialDispatcher(Dispatcher):
     """
     Har bir foydalanuvchining xabarlari KETMA-KET bajariladi:
@@ -146,11 +149,19 @@ class SerialDispatcher(Dispatcher):
         if callback_id and self._user_queue.busy(user_id):
             await ack_callback(bot, callback_id)
 
-        result = await self._user_queue.run(
-            user_id,
-            lambda: parent_feed(bot, update, **kwargs),
-            dedupe_key
-        )
+        async def guarded():
+            try:
+                return await asyncio.wait_for(
+                    parent_feed(bot, update, **kwargs), HANDLER_TIMEOUT
+                )
+            except asyncio.TimeoutError:
+                logger.error(
+                    "Handler %s soniyadan oshib ketdi va to'xtatildi. Foydalanuvchi: %s",
+                    HANDLER_TIMEOUT, user_id
+                )
+                return None
+
+        result = await self._user_queue.run(user_id, guarded, dedupe_key)
 
         if result is DROPPED:
             # Takroriy bosish: hech narsa qilinmaydi (callback bo'lsa faqat tasdiqlanadi)
@@ -193,7 +204,7 @@ LANGUAGES = {
         "refresh": "🔄 Jadvalni yangilash",
         "help": "ℹ️ Yordam",
         "change_language": "🌐 Tilni o‘zgartirish",
-        "help_text": "Botdan foydalanish uchun avval universitet saytidagi shaxsiy profilingizga kiring. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
+        "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
         "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
             "🔑 Universitet portalidagi login yoki emailingizni yuboring.\n\n"
@@ -204,8 +215,8 @@ LANGUAGES = {
             "Xavfsizlik uchun yuborgan xabaringiz o‘chiriladi."
         ),
         "credentials_saved": (
-            "✅ <b>Tabriklaymiz! Siz shaxsiy profilingizga muvaffaqiyatli ulandingiz!</b>\n\n"
-            "Endi shaxsiy dars jadvalingizni olish imkoniyatiga egasiz."
+            "✅ <b>Portal hisobingiz muvaffaqiyatli saqlandi!</b>\n\n"
+            "Endi shaxsiy dars jadvalingizni olish imkoniyatini ulashimiz mumkin."
         ),
         "credentials_error": (
             "❌ Ma’lumotlarni saqlashda xatolik yuz berdi. "
@@ -228,7 +239,7 @@ LANGUAGES = {
         "refresh": "🔄 Обновить расписание",
         "help": "ℹ️ Помощь",
         "change_language": "🌐 Изменить язык",
-        "help_text": "Для использования бота сначала авторизуйтесь в личном кабинете на сайте университета. После этого вам станет доступно расписание занятий на день или на неделю.",
+        "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
         "connect": "🔐 Вход/выход",
         "enter_username": (
             "🔑 Отправьте логин или электронную почту "
@@ -240,8 +251,8 @@ LANGUAGES = {
             "В целях безопасности отправленное сообщение будет удалено."
         ),
         "credentials_saved": (
-            "✅ <b>Поздравляем! Вы успешно подключились к своему личному профилю!</b>\n\n"
-            "Теперь вы можете получать своё личное расписание занятий."
+            "✅ <b>Данные вашего аккаунта успешно сохранены!</b>\n\n"
+            "Теперь можно подключить получение вашего расписания."
         ),
         "credentials_error": (
             "❌ Ошибка при сохранении данных. Попробуйте позже."
@@ -388,8 +399,8 @@ async def send_schedule_to_user(
 
         if not credentials:
             await message.answer(
-                "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali "
-                "universitet saytining shaxsiy profiliga ulaning."
+                "🔐 Avval «Portal hisobini ulash» tugmasi orqali "
+                "universitet hisobingizni ulang."
             )
             return
 
@@ -446,10 +457,10 @@ async def send_schedule_to_user(
 
         if stale:
             warning = (
-                "⚠️ Universitet sayti vaqtincha ishlamayapti. "
+                "⚠️ Portal vaqtincha ishlamayapti. "
                 "Oxirgi saqlangan jadval ko‘rsatildi."
                 if lang == "uz"
-                else "⚠️ Сайт университета временно не работает. "
+                else "⚠️ Портал временно недоступен. "
                      "Показано последнее сохранённое расписание."
             )
 
@@ -977,16 +988,6 @@ async def receive_password_handler(
             schedule
         )
 
-        # 4.1. Profildan ismni olamiz (muvaffaqiyatsiz bo'lsa — jim o'tkazib yuboramiz)
-        try:
-            first_name = await portal_http.get_first_name(username, password)
-
-            if first_name:
-                await database.set_portal_first_name(user_id, first_name)
-
-        except Exception:
-            logger.info("Portal profilidan ismni olib bo'lmadi. ID: %s", user_id)
-
         # 5. Jarayonni yakunlaymiz
         await state.clear()
 
@@ -998,6 +999,9 @@ async def receive_password_handler(
             LANGUAGES[lang]["main_menu"],
             reply_markup=main_keyboard(lang)
         )
+
+        # Profildan ismni fonda olamiz (kutdirmaydi, muvaffaqiyatsiz bo'lsa jim)
+        start_background(_fetch_name_and_update(user_id, username, password))
 
         logger.info(
             "Portal hisobi tekshirildi, hisob ma'lumotlari "
@@ -1207,10 +1211,7 @@ async def settings_callback(callback: CallbackQuery):
     settings = await database.get_user_settings(user_id)
 
     async def show(text, keyboard):
-        try:
-            await callback.message.edit_text(text, reply_markup=keyboard)
-        except TelegramBadRequest:
-            pass  # "message is not modified"
+        await edit_or_send(callback, text, keyboard)
 
     if action == "del":
         await show(texts["delete_confirm"], delete_confirm_keyboard(lang))
@@ -1333,6 +1334,41 @@ async def send_greeting(message: Message, lang: str):
     )
 
 
+_background_tasks = set()
+
+
+def start_background(coro):
+    """Fon vazifasini ishga tushiradi (navbatni to'smaydi)."""
+
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+    return task
+
+
+async def edit_or_send(callback, text, keyboard=None):
+    """
+    Xabarni tahrirlaydi. Tahrirlab bo'lmasa (xabar eskirgan/o'chirilgan/yetib bo'lmaydi),
+    tugma jim qotib qolmasin deb, yangi xabar yuboradi.
+    """
+
+    try:
+        await callback.message.edit_text(text, reply_markup=keyboard)
+
+    except TelegramBadRequest as error:
+        if "not modified" not in str(error).lower():
+            await bot.send_message(
+                callback.from_user.id, text, reply_markup=keyboard
+            )
+
+    except AttributeError:
+        # callback.message yo'q yoki "InaccessibleMessage" (48 soatdan eski xabar)
+        await bot.send_message(
+            callback.from_user.id, text, reply_markup=keyboard
+        )
+
+
 async def leave_flow(message: Message, state: FSMContext, lang: str):
     """Login/parol kiritish jarayonida boshqa tugma yoki buyruq bosilsa, jarayon bekor qilinadi."""
 
@@ -1341,31 +1377,37 @@ async def leave_flow(message: Message, state: FSMContext, lang: str):
         await message.answer(LANGUAGES[lang]["cancelled"])
 
 
-async def get_account_first_name(user_id):
-    """Portal ismi: avval bazadan, yo'q bo'lsa portaldan olib saqlaydi."""
+NAME_FETCH_TIMEOUT = 15  # soniya
 
-    name = await database.get_portal_first_name(user_id)
 
-    if name:
-        return name
-
-    credentials = await database.get_student_credentials(user_id)
-
-    if not credentials:
-        return None
+async def _fetch_name_and_update(user_id, username, password, sent_message=None, lang="uz"):
+    """Portal profilidan ismni fonda olib saqlaydi (muvaffaqiyatsiz bo'lsa — jim)."""
 
     try:
-        name = await portal_http.get_first_name(
-            credentials["username"], credentials["password"]
+        name = await asyncio.wait_for(
+            portal_http.get_first_name(username, password), NAME_FETCH_TIMEOUT
         )
     except Exception:
         logger.info("Portal ismini olib bo'lmadi. ID: %s", user_id)
-        return None
+        return
 
-    if name:
-        await database.set_portal_first_name(user_id, name)
+    if not name:
+        return
 
-    return name
+    # Ayni paytda foydalanuvchi tizimdan chiqib ketgan bo'lsa, ism saqlanmaydi
+    if not await database.get_student_credentials(user_id):
+        return
+
+    await database.set_portal_first_name(user_id, name)
+
+    if sent_message is not None:
+        try:
+            await sent_message.edit_text(
+                LANGUAGES[lang]["connected_named"].format(name=escape(name)),
+                reply_markup=account_keyboard(lang)
+            )
+        except Exception:
+            pass
 
 
 def account_keyboard(lang):
@@ -1386,9 +1428,11 @@ def logout_confirm_keyboard(lang):
 
 
 async def connected_text(user_id, lang):
+    """Faqat bazadagi ism bilan (portalga bormaydi, kutdirmaydi)."""
+
     texts = LANGUAGES[lang]
 
-    name = await get_account_first_name(user_id)
+    name = await database.get_portal_first_name(user_id)
 
     if name:
         return texts["connected_named"].format(name=escape(name))
@@ -1399,10 +1443,24 @@ async def connected_text(user_id, lang):
 async def send_connected_view(message: Message, lang: str):
     """Foydalanuvchi allaqachon ulangan: ism + «Tizimdan chiqish» tugmasi."""
 
-    await message.answer(
-        await connected_text(message.from_user.id, lang),
+    user_id = message.from_user.id
+
+    name = await database.get_portal_first_name(user_id)
+
+    sent = await message.answer(
+        await connected_text(user_id, lang),
         reply_markup=account_keyboard(lang)
     )
+
+    # Ism hali saqlanmagan bo'lsa, javobni kutdirmasdan fonda olamiz va xabarni yangilaymiz
+    if not name:
+        credentials = await database.get_student_credentials(user_id)
+
+        if credentials:
+            start_background(_fetch_name_and_update(
+                user_id, credentials["username"], credentials["password"],
+                sent, lang
+            ))
 
 
 @dp.callback_query(F.data.startswith("acct:"))
@@ -1422,24 +1480,28 @@ async def account_callback(callback: CallbackQuery):
 
     action = callback.data.split(":")[1]
 
-    async def show(text, keyboard=None):
+    try:
+        if action == "out":
+            await edit_or_send(callback, texts["logout_confirm"], logout_confirm_keyboard(lang))
+
+        elif action == "outyes":
+            await database.delete_student_data(user_id)
+            await edit_or_send(callback, texts["logged_out"])
+
+        elif action == "outno":
+            await edit_or_send(
+                callback,
+                await connected_text(user_id, lang),
+                account_keyboard(lang)
+            )
+
+    except Exception:
+        logger.exception("Tizimdan chiqish tugmasida xatolik. Foydalanuvchi: %s, amal: %s", user_id, action)
+
         try:
-            await callback.message.edit_text(text, reply_markup=keyboard)
-        except TelegramBadRequest:
-            pass  # "message is not modified"
-
-    if action == "out":
-        await show(texts["logout_confirm"], logout_confirm_keyboard(lang))
-
-    elif action == "outyes":
-        await database.delete_student_data(user_id)
-        await show(texts["logged_out"])
-
-    elif action == "outno":
-        await show(
-            await connected_text(user_id, lang),
-            account_keyboard(lang)
-        )
+            await bot.send_message(user_id, texts["generic_error"])
+        except Exception:
+            pass
 
     await safe_answer(callback)
 
@@ -1595,9 +1657,6 @@ async def unblock_command(message: Message):
         await send_main_menu_for_user(telegram_id, lang)
     except Exception:
         logger.warning("Blokdan chiqarilgan foydalanuvchiga xabar yuborilmadi")
-
-
-_background_tasks = set()
 
 
 async def _run_broadcast(ids, text, report_to):
