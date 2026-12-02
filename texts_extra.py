@@ -53,18 +53,18 @@ EXTRA_TEXTS = {
         "join_ok": "✅ Davomat belgilandi. Darsga kirish uchun tugmani bosing:",
         "join_failed": (
             "⚠️ Davomatni avtomatik belgilab bo‘lmadi{err}.\n\n"
-            "Davomat hisoblanishi uchun portal jadvalidagi «Darsga kirish» tugmasidan foydalaning. "
+            "Davomat hisoblanishi uchun brauser orqali saytga kiring. "
             "Meet havolasi ham quyida:"
         ),
         "btn_open_meet": "🎥 Meet'ni ochish",
         "auth_failed": (
-            "⚠️ Universitet portali login yoki parolingizni qabul qilmadi, "
+            "⚠️ Universitet sayti login yoki parolingizni qabul qilmadi, "
             "shuning uchun eslatmalar to‘xtadi.\n\n"
             "«🔐 Tizimga kirish/chiqish» tugmasi orqali tizimdan chiqib, qayta kiring."
         ),
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
-            "Universitet portalidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
+            "Universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
             "havola bilan eslatma yuboradi.\n\n"
             "<b>Buyruqlar</b>\n"
             "/today — bugungi darslar\n"
