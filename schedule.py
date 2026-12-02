@@ -30,7 +30,7 @@ LABELS = {
     "uz": {
         "course": "📚 Fan",
         "teacher": "👨‍🏫 O'qituvchi",
-        "live": "🔴 Dars davom etmoqda",
+        "live": "🟢 Dars davom etmoqda",
         "past": "✓ Dars yakunlangan",
         "upcoming": "⏳ Oldindagi dars",
         "join": "Darsga qo'shilish",
@@ -42,7 +42,7 @@ LABELS = {
     "ru": {
         "course": "📚 Предмет",
         "teacher": "👨‍🏫 Преподаватель",
-        "live": "🔴 Занятие идёт",
+        "live": "🟢 Занятие идёт",
         "past": "✓ Занятие завершено",
         "upcoming": "⏳ Предстоящее занятие",
         "join": "Присоединиться к занятию",
