@@ -107,17 +107,17 @@ LANGUAGES = {
         "help": "ℹ️ Yordam",
         "change_language": "🌐 Tilni o‘zgartirish",
         "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
-        "connect": "🔐 Portal hisobini ulash",
+        "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
-            "🔑 Universitet portalidagi login yoki emailingizni yuboring.\n\n"
+            "🔑 Universitet portalidagi loginni kiriting.\n\n"
             "Bekor qilish uchun /cancel buyrug‘ini yuboring."
         ),
         "enter_password": (
-            "🔒 Endi universitet portalidagi parolingizni yuboring.\n\n"
+            "🔒 Endi universitet portalidagi parolingizni kiriting.\n\n"
             "Xavfsizlik uchun yuborgan xabaringiz o‘chiriladi."
         ),
         "credentials_saved": (
-            "✅ <b>Portal hisobingiz muvaffaqiyatli saqlandi!</b>\n\n"
+            "✅ <b>Universitet portaliga muvaffaqiyatli ulandingiz!</b>\n\n"
             "Endi shaxsiy dars jadvalingizni olish imkoniyatini ulashimiz mumkin."
         ),
         "credentials_error": (
@@ -142,18 +142,18 @@ LANGUAGES = {
         "help": "ℹ️ Помощь",
         "change_language": "🌐 Изменить язык",
         "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
-        "connect": "🔐 Подключить аккаунт портала",
+        "connect": "🔐 Вход / Выход из системы",
         "enter_username": (
-            "🔑 Отправьте логин или электронную почту "
+            "🔑 Введите логин "
             "от вашего университетского портала.\n\n"
             "Для отмены отправьте /cancel."
         ),
         "enter_password": (
-            "🔒 Теперь отправьте пароль от университетского портала.\n\n"
+            "🔒 Теперь введите пароль от университетского портала.\n\n"
             "В целях безопасности отправленное сообщение будет удалено."
         ),
         "credentials_saved": (
-            "✅ <b>Данные вашего аккаунта успешно сохранены!</b>\n\n"
+            "✅ <b>Вы успешно подключились к порталу университета!</b>\n\n"
             "Теперь можно подключить получение вашего расписания."
         ),
         "credentials_error": (
@@ -163,7 +163,6 @@ LANGUAGES = {
         "send_text": "Пожалуйста, отправьте данные в текстовом формате."
     }
 }
-
 
 # ==========================================
 # 4. KLAVIATURALAR
@@ -639,8 +638,8 @@ async def connect_command_handler(
 # Menyudagi tugma orqali hisob ulash
 @dp.message(
     F.text.in_([
-        "🔐 Portal hisobini ulash",
-        "🔐 Подключить аккаунт портала"
+        "🔐 Tizimga kirish/chiqish",
+        "🔐 Вход / Выход из системы"
     ])
 )
 async def connect_button_handler(
@@ -888,10 +887,10 @@ async def receive_password_handler(
 
         await status_message.edit_text(
             "❌ Login yoki parol noto‘g‘ri. "
-            "Iltimos, parolni qayta yuboring."
+            "Iltimos, qaytadan kiriting."
             if lang == "uz"
             else "❌ Неверный логин или пароль. "
-                 "Пожалуйста, отправьте пароль ещё раз."
+                 "Пожалуйста, введите заново."
         )
 
         # FSM holati saqlanadi, foydalanuvchi qayta urinishi mumkin
