@@ -187,6 +187,37 @@ def visit_online_lesson_sync(username, password, lesson_id, lang="uz"):
     return False, str(data.get("error") or "Noma'lum xato")
 
 
+def parse_first_name(profile_html):
+    """Profil sahifasidagi <input id="first_name" value="..."> dan ismni oladi."""
+
+    field = BeautifulSoup(profile_html, "html.parser").select_one("#first_name")
+
+    if not field:
+        return None
+
+    value = (field.get("value") or "").strip()
+
+    return value or None
+
+
+def get_first_name_sync(username, password):
+    """Portalga kirib, profil sahifasidan ismni qaytaradi (topilmasa None)."""
+
+    opener = _new_opener()
+
+    _login_sync(opener, username, password, "uz")
+
+    try:
+        return parse_first_name(_open(opener, f"{BASE_URL}/uz/profile/my"))
+
+    except (urllib.error.URLError, OSError, TimeoutError) as error:
+        raise HttpLoginFailed(f"Profil sahifasi ochilmadi: {error}") from error
+
+
+async def get_first_name(username, password):
+    return await asyncio.to_thread(get_first_name_sync, username, password)
+
+
 async def get_schedule_html(username, password, lang="uz"):
     return await asyncio.to_thread(get_schedule_html_sync, username, password, lang)
 

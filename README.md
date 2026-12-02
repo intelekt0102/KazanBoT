@@ -10,7 +10,9 @@ Meet havolasi bilan eslatma yuboradi.
 - 🎥 Eslatmadagi «Darsga kirish» tugmasi portaldagi tugma kabi davomatni belgilaydi, so'ng Meet havolasini beradi
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
-- 🗑 `/disconnect` — login-parol va jadvalni bazadan to'liq o'chirish
+- 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
+- 🔐 «Tizimga kirish/chiqish» tugmasi: ulanmagan bo'lsa login-parol so'raydi, ulangan bo'lsa portal ismi bilan holatni va «Tizimdan chiqish» tugmasini ko'rsatadi
+- 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
 - Admin: `/stats`, `/users`, `/block ID`, `/unblock ID`, `/broadcast matn`
 
@@ -38,4 +40,5 @@ python tests/test_schedule.py
 python tests/test_scheduler.py
 python tests/test_portal_http.py
 python tests/test_portal_fallback.py
+python tests/test_main_handlers.py
 ```

@@ -62,7 +62,8 @@ async def connect_db():
             ALTER TABLE users
                 ADD COLUMN IF NOT EXISTS reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 ADD COLUMN IF NOT EXISTS remind_minutes INTEGER NOT NULL DEFAULT 10,
-                ADD COLUMN IF NOT EXISTS morning_digest BOOLEAN NOT NULL DEFAULT FALSE
+                ADD COLUMN IF NOT EXISTS morning_digest BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD COLUMN IF NOT EXISTS portal_first_name TEXT
         """)
 
         await conn.execute("""
@@ -288,6 +289,24 @@ async def update_user_settings(telegram_id, **fields):
 # ESLATMALAR
 # ==========================================
 
+async def get_portal_first_name(telegram_id):
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            "SELECT portal_first_name FROM users WHERE telegram_id = $1",
+            telegram_id
+        )
+
+
+async def set_portal_first_name(telegram_id, first_name):
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE users SET portal_first_name = $2, updated_at = NOW() "
+            "WHERE telegram_id = $1",
+            telegram_id,
+            first_name
+        )
+
+
 async def get_notification_targets():
     """Eslatma yoki ertalabki xabar olishi kerak bo'lgan foydalanuvchilar."""
 
@@ -352,6 +371,10 @@ async def delete_student_data(telegram_id):
             )
             await conn.execute(
                 "DELETE FROM sent_notifications WHERE telegram_id = $1",
+                telegram_id
+            )
+            await conn.execute(
+                "UPDATE users SET portal_first_name = NULL WHERE telegram_id = $1",
                 telegram_id
             )
 

@@ -109,7 +109,7 @@ LANGUAGES = {
         "help": "ℹ️ Yordam",
         "change_language": "🌐 Tilni o‘zgartirish",
         "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
-        "connect": "🔐 Portal hisobini ulash",
+        "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
             "🔑 Universitet portalidagi login yoki emailingizni yuboring.\n\n"
             "Bekor qilish uchun /cancel buyrug‘ini yuboring."
@@ -144,7 +144,7 @@ LANGUAGES = {
         "help": "ℹ️ Помощь",
         "change_language": "🌐 Изменить язык",
         "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
-        "connect": "🔐 Подключить аккаунт портала",
+        "connect": "🔐 Вход/выход",
         "enter_username": (
             "🔑 Отправьте логин или электронную почту "
             "от вашего университетского портала.\n\n"
@@ -618,6 +618,12 @@ async def start_connect_handler(
             )
             return
 
+    # Allaqachon ulangan bo'lsa — kirish emas, holat va "chiqish" tugmasi ko'rsatiladi
+    if await database.get_student_credentials(user_id):
+        await state.clear()
+        await send_connected_view(message, lang)
+        return
+
     await state.clear()
 
     await state.set_state(
@@ -641,6 +647,9 @@ async def connect_command_handler(
 # Menyudagi tugma orqali hisob ulash
 @dp.message(
     F.text.in_([
+        "🔐 Tizimga kirish/chiqish",
+        "🔐 Вход/выход",
+        # Eski nomlar: eski klaviaturasi hali yangilanmagan foydalanuvchilar uchun
         "🔐 Portal hisobini ulash",
         "🔐 Подключить аккаунт портала"
     ])
@@ -861,6 +870,16 @@ async def receive_password_handler(
             user_id,
             schedule
         )
+
+        # 4.1. Profildan ismni olamiz (muvaffaqiyatsiz bo'lsa — jim o'tkazib yuboramiz)
+        try:
+            first_name = await portal_http.get_first_name(username, password)
+
+            if first_name:
+                await database.set_portal_first_name(user_id, first_name)
+
+        except Exception:
+            logger.info("Portal profilidan ismni olib bo'lmadi. ID: %s", user_id)
 
         # 5. Jarayonni yakunlaymiz
         await state.clear()
@@ -1183,6 +1202,122 @@ async def disconnect_command(message: Message):
         )
 
 
+# ---------- Salomlashish va hisob holati ----------
+
+async def send_greeting(message: Message, lang: str):
+    """Tugmalardan boshqa narsa yuborilganda: salom + tugmalarni qayta ochish."""
+
+    await message.answer(
+        LANGUAGES[lang]["greeting_unknown"].format(
+            name=escape(message.from_user.full_name)
+        ),
+        reply_markup=main_keyboard(lang)
+    )
+
+
+async def get_account_first_name(user_id):
+    """Portal ismi: avval bazadan, yo'q bo'lsa portaldan olib saqlaydi."""
+
+    name = await database.get_portal_first_name(user_id)
+
+    if name:
+        return name
+
+    credentials = await database.get_student_credentials(user_id)
+
+    if not credentials:
+        return None
+
+    try:
+        name = await portal_http.get_first_name(
+            credentials["username"], credentials["password"]
+        )
+    except Exception:
+        logger.info("Portal ismini olib bo'lmadi. ID: %s", user_id)
+        return None
+
+    if name:
+        await database.set_portal_first_name(user_id, name)
+
+    return name
+
+
+def account_keyboard(lang):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text=LANGUAGES[lang]["btn_logout"], callback_data="acct:out"
+        )
+    ]])
+
+
+def logout_confirm_keyboard(lang):
+    texts = LANGUAGES[lang]
+
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=texts["delete_yes"], callback_data="acct:outyes"),
+        InlineKeyboardButton(text=texts["delete_no"], callback_data="acct:outno"),
+    ]])
+
+
+async def connected_text(user_id, lang):
+    texts = LANGUAGES[lang]
+
+    name = await get_account_first_name(user_id)
+
+    if name:
+        return texts["connected_named"].format(name=escape(name))
+
+    return texts["connected_noname"]
+
+
+async def send_connected_view(message: Message, lang: str):
+    """Foydalanuvchi allaqachon ulangan: ism + «Tizimdan chiqish» tugmasi."""
+
+    await message.answer(
+        await connected_text(message.from_user.id, lang),
+        reply_markup=account_keyboard(lang)
+    )
+
+
+@dp.callback_query(F.data.startswith("acct:"))
+async def account_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+
+    if user_id != OWNER_ID and not await database.is_approved(user_id):
+        await callback.answer()
+        return
+
+    lang = await database.get_user_language(user_id)
+
+    if lang not in LANGUAGES:
+        lang = "uz"
+
+    texts = LANGUAGES[lang]
+
+    action = callback.data.split(":")[1]
+
+    async def show(text, keyboard=None):
+        try:
+            await callback.message.edit_text(text, reply_markup=keyboard)
+        except TelegramBadRequest:
+            pass  # "message is not modified"
+
+    if action == "out":
+        await show(texts["logout_confirm"], logout_confirm_keyboard(lang))
+
+    elif action == "outyes":
+        await database.delete_student_data(user_id)
+        await show(texts["logged_out"])
+
+    elif action == "outno":
+        await show(
+            await connected_text(user_id, lang),
+            account_keyboard(lang)
+        )
+
+    await callback.answer()
+
+
 # ---------- Darsga kirish (davomat belgilash) ----------
 
 @dp.callback_query(F.data.startswith("join:"))
@@ -1443,6 +1578,19 @@ async def menu_handler(message: Message):
             reply_markup=language_keyboard()
         )
 
+    else:
+        # Tugmalardan boshqa har qanday matn
+        await send_greeting(message, lang)
+
+
+# Matn bo'lmagan xabarlar (rasm, stiker, ovozli xabar, fayl va h.k.)
+@dp.message()
+async def other_content_handler(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await send_greeting(message, lang)
+
 
 # ==========================================
 # 10. BOTNI ISHGA TUSHIRISH
@@ -1469,7 +1617,7 @@ async def main():
         BotCommand(command="next", description="Keyingi dars"),
         BotCommand(command="week", description="Haftalik jadval"),
         BotCommand(command="settings", description="Eslatma sozlamalari"),
-        BotCommand(command="connect", description="Portal hisobini ulash"),
+        BotCommand(command="connect", description="Tizimga kirish/chiqish"),
         BotCommand(command="disconnect", description="Ma'lumotlarimni o'chirish"),
         BotCommand(command="help", description="Yordam"),
     ])
