@@ -28,11 +28,11 @@ _DAY_LOOKUP = {
 
 LABELS = {
     "uz": {
-        "course": "📚 Fan",
-        "teacher": "👨‍🏫 O'qituvchi",
+        "course": "📋 Fan",
+        "teacher": "👤 O'qituvchi",
         "live": "🟢 Dars davom etmoqda",
         "past": "✓ Dars o'tib ketgan",
-        "upcoming": "⏳ Rejalashtirilgan",
+        "upcoming": "⏳ <i>Rejalashtirilgan</i>",
         "join": "Darsga qo'shilish",
         "unknown": "Noma'lum dars",
         "empty": "📭 Hozircha darslar topilmadi.",
@@ -40,11 +40,11 @@ LABELS = {
         "minutes": "daqiqa",
     },
     "ru": {
-        "course": "📚 Предмет",
-        "teacher": "👨‍🏫 Преподаватель",
+        "course": "📋 Предмет",
+        "teacher": "👤 Преподаватель",
         "live": "🟢 Занятие идёт",
         "past": "✓ Урок прошел",
-        "upcoming": "⏳ Запланирован",
+        "upcoming": "⏳ <i>Запланирован</i>",
         "join": "Присоединиться к занятию",
         "unknown": "Неизвестное занятие",
         "empty": "📭 На данный момент занятия не найдены.",
@@ -338,7 +338,7 @@ def format_lesson(lesson, lang="uz", show_status=False, with_link=True):
     if time:
         lines.append(f"🕒 <b>{time}</b>")
 
-    lines.append(f"📖 {title}")
+    lines.append(f"📘 <b>{title}</b>")
 
     if course:
         lines.append(f"{labels['course']}: {course}")
