@@ -204,8 +204,8 @@ LANGUAGES = {
             "Xavfsizlik uchun yuborgan xabaringiz o‘chiriladi."
         ),
         "credentials_saved": (
-            "✅ <b>Portal hisobingiz muvaffaqiyatli saqlandi!</b>\n\n"
-            "Endi shaxsiy dars jadvalingizni olish imkoniyatini ulashimiz mumkin."
+            "✅ <b>Tabriklaymiz! Siz shaxsiy profilingizga muvaffaqiyatli ulandingiz!</b>\n\n"
+            "Endi shaxsiy dars jadvalingizni olish imkoniyatiga egasiz."
         ),
         "credentials_error": (
             "❌ Ma’lumotlarni saqlashda xatolik yuz berdi. "
@@ -240,8 +240,8 @@ LANGUAGES = {
             "В целях безопасности отправленное сообщение будет удалено."
         ),
         "credentials_saved": (
-            "✅ <b>Данные вашего аккаунта успешно сохранены!</b>\n\n"
-            "Теперь можно подключить получение вашего расписания."
+            "✅ <b>Поздравляем! Вы успешно подключились к своему личному профилю!</b>\n\n"
+            "Теперь вы можете получать своё личное расписание занятий."
         ),
         "credentials_error": (
             "❌ Ошибка при сохранении данных. Попробуйте позже."
