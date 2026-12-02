@@ -22,6 +22,7 @@ from schedule import (
 )
 from service import get_student_schedule_data, load_cached_schedule
 import portal_http
+from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
 from scheduler import reminder_loop
 from texts_extra import EXTRA_TEXTS
@@ -77,7 +78,91 @@ bot = Bot(
     default=DefaultBotProperties(parse_mode=ParseMode.HTML)
 )
 
-dp = Dispatcher(storage=MemoryStorage())
+
+
+async def safe_answer(callback, *args, **kwargs):
+    """
+    callback.answer() xatosi (so'rov eskirgan yoki allaqachon tasdiqlangan) ishni buzmasin.
+    Navbat uzun bo'lsa, SerialDispatcher so'rovni oldindan tasdiqlab qo'yishi mumkin.
+    """
+
+    try:
+        await callback.answer(*args, **kwargs)
+    except Exception:
+        pass
+
+
+async def ack_callback(bot_instance, callback_id):
+    try:
+        await bot_instance.answer_callback_query(callback_id)
+    except Exception:
+        pass
+
+
+def describe_update(update):
+    """Yangilanishdan: (foydalanuvchi ID, takrorlanishga qarshi kalit, callback ID)."""
+
+    message = getattr(update, "message", None)
+
+    if message is not None and getattr(message, "from_user", None):
+        text = getattr(message, "text", None)
+
+        # Faqat menyu tugmalari takror bosilganda tashlab yuboriladi.
+        # Oddiy matn (login, parol...) hech qachon tashlanmaydi.
+        key = ("m", text) if text in MENU_LABELS else None
+
+        return message.from_user.id, key, None
+
+    callback = getattr(update, "callback_query", None)
+
+    if callback is not None and getattr(callback, "from_user", None):
+        return callback.from_user.id, ("c", callback.data), callback.id
+
+    return None, None, None
+
+
+class SerialDispatcher(Dispatcher):
+    """
+    Har bir foydalanuvchining xabarlari KETMA-KET bajariladi:
+    oldingi tugmaning javobi tugamaguncha keyingisi navbat kutadi, so'ng ishlaydi.
+    Turli foydalanuvchilar bir-biriga xalaqit bermaydi.
+    Navbat holat (FSM) o'qilishidan OLDIN turadi, shuning uchun login -> parol
+    ketma-ketligi ham to'g'ri ishlaydi.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._user_queue = UserQueue()
+
+    async def feed_update(self, bot, update, **kwargs):
+        user_id, dedupe_key, callback_id = describe_update(update)
+
+        parent_feed = super().feed_update
+
+        if user_id is None:
+            return await parent_feed(bot, update, **kwargs)
+
+        # Navbat bor bo'lsa, Telegram callback'i eskirib qolmasligi uchun darhol tasdiqlaymiz
+        if callback_id and self._user_queue.busy(user_id):
+            await ack_callback(bot, callback_id)
+
+        result = await self._user_queue.run(
+            user_id,
+            lambda: parent_feed(bot, update, **kwargs),
+            dedupe_key
+        )
+
+        if result is DROPPED:
+            # Takroriy bosish: hech narsa qilinmaydi (callback bo'lsa faqat tasdiqlanadi)
+            if callback_id:
+                await ack_callback(bot, callback_id)
+
+            return None
+
+        return result
+
+
+dp = SerialDispatcher(storage=MemoryStorage())
 
 
 # ==========================================
@@ -173,6 +258,20 @@ LANGUAGES = {
 
 for _lang, _texts in EXTRA_TEXTS.items():
     LANGUAGES[_lang].update(_texts)
+
+# Asosiy menyudagi hamma tugma nomlari (ikkala tilda)
+MENU_BUTTON_KEYS = (
+    "today", "next", "weekly", "refresh",
+    "settings", "connect", "help", "change_language",
+)
+
+MENU_LABELS = {
+    LANGUAGES[_l][_k] for _l in LANGUAGES for _k in MENU_BUTTON_KEYS
+} | {
+    # Eski nomlar: eski klaviaturasi hali yangilanmagan foydalanuvchilar uchun
+    "🔐 Portal hisobini ulash",
+    "🔐 Подключить аккаунт портала",
+}
 
 
 def language_keyboard():
@@ -392,7 +491,10 @@ async def send_schedule_to_user(
 # ==========================================
 
 @dp.message(CommandStart())
-async def start_handler(message: Message):
+async def start_handler(message: Message, state: FSMContext):
+
+    # Yarim qolgan login/parol jarayoni bo'lsa, bekor qilinadi
+    await state.clear()
 
     user = message.from_user
 
@@ -494,7 +596,7 @@ async def language_handler(message: Message):
 async def approve_user_handler(callback: CallbackQuery):
 
     if callback.from_user.id != OWNER_ID:
-        await callback.answer(
+        await safe_answer(callback, 
             "Bu amal faqat administrator uchun!",
             show_alert=True
         )
@@ -507,7 +609,7 @@ async def approve_user_handler(callback: CallbackQuery):
         "approved"
     )
 
-    await callback.answer("Foydalanuvchi tasdiqlandi.")
+    await safe_answer(callback, "Foydalanuvchi tasdiqlandi.")
 
     await callback.message.edit_reply_markup(reply_markup=None)
 
@@ -533,7 +635,7 @@ async def approve_user_handler(callback: CallbackQuery):
 async def reject_user_handler(callback: CallbackQuery):
 
     if callback.from_user.id != OWNER_ID:
-        await callback.answer(
+        await safe_answer(callback, 
             "Bu amal faqat administrator uchun!",
             show_alert=True
         )
@@ -546,7 +648,7 @@ async def reject_user_handler(callback: CallbackQuery):
         "rejected"
     )
 
-    await callback.answer("So‘rov rad etildi.")
+    await safe_answer(callback, "So‘rov rad etildi.")
 
     await callback.message.edit_reply_markup(reply_markup=None)
 
@@ -700,7 +802,6 @@ async def cancel_connect_handler(
 # LOGINNI QABUL QILISH
 # ==========================================
 
-@dp.message(ConnectStates.waiting_for_username)
 async def receive_username_handler(
     message: Message,
     state: FSMContext
@@ -711,6 +812,12 @@ async def receive_username_handler(
 
     if lang not in LANGUAGES:
         lang = "uz"
+
+    # "/buyruq" login emas: jarayon bekor qilinadi, tugmalar qayta ochiladi
+    if message.text and message.text.startswith("/"):
+        await state.clear()
+        await send_greeting(message, lang)
+        return
 
     if not message.text:
         await message.answer(
@@ -758,7 +865,6 @@ async def receive_username_handler(
 # ==========================================
 
 
-@dp.message(ConnectStates.waiting_for_password)
 async def receive_password_handler(
     message: Message,
     state: FSMContext
@@ -1085,7 +1191,7 @@ async def settings_callback(callback: CallbackQuery):
     user_id = callback.from_user.id
 
     if user_id != OWNER_ID and not await database.is_approved(user_id):
-        await callback.answer()
+        await safe_answer(callback)
         return
 
     lang = await database.get_user_language(user_id)
@@ -1108,13 +1214,13 @@ async def settings_callback(callback: CallbackQuery):
 
     if action == "del":
         await show(texts["delete_confirm"], delete_confirm_keyboard(lang))
-        await callback.answer()
+        await safe_answer(callback)
         return
 
     if action == "delyes":
         await database.delete_student_data(user_id)
         await show(texts["deleted"], None)
-        await callback.answer()
+        await safe_answer(callback)
         return
 
     if action == "rem":
@@ -1142,60 +1248,72 @@ async def settings_callback(callback: CallbackQuery):
         settings_keyboard(settings, lang)
     )
 
-    await callback.answer()
+    await safe_answer(callback)
 
 
 # ---------- Buyruqlar (menyudagi tugmalarning o'rniga ham ishlaydi) ----------
 
 @dp.message(Command("today"))
-async def today_command(message: Message):
+async def today_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
+        await leave_flow(message, state, lang)
+
         await send_schedule_to_user(
             message, message.from_user.id, lang, today_only=True
         )
 
 
 @dp.message(Command("week"))
-async def week_command(message: Message):
+async def week_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
+        await leave_flow(message, state, lang)
+
         await send_schedule_to_user(
             message, message.from_user.id, lang, today_only=False
         )
 
 
 @dp.message(Command("next"))
-async def next_command(message: Message):
+async def next_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
+        await leave_flow(message, state, lang)
+
         await send_next_lesson(message, lang)
 
 
 @dp.message(Command("settings"))
-async def settings_command(message: Message):
+async def settings_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
+        await leave_flow(message, state, lang)
+
         await send_settings(message, lang)
 
 
 @dp.message(Command("help"))
-async def help_command(message: Message):
+async def help_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
+        await leave_flow(message, state, lang)
+
         await message.answer(LANGUAGES[lang]["help_text"])
 
 
 @dp.message(Command("disconnect"))
-async def disconnect_command(message: Message):
+async def disconnect_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
+        await leave_flow(message, state, lang)
+
         await message.answer(
             LANGUAGES[lang]["delete_confirm"],
             reply_markup=delete_confirm_keyboard(lang)
@@ -1213,6 +1331,14 @@ async def send_greeting(message: Message, lang: str):
         ),
         reply_markup=main_keyboard(lang)
     )
+
+
+async def leave_flow(message: Message, state: FSMContext, lang: str):
+    """Login/parol kiritish jarayonida boshqa tugma yoki buyruq bosilsa, jarayon bekor qilinadi."""
+
+    if await state.get_state() is not None:
+        await state.clear()
+        await message.answer(LANGUAGES[lang]["cancelled"])
 
 
 async def get_account_first_name(user_id):
@@ -1284,7 +1410,7 @@ async def account_callback(callback: CallbackQuery):
     user_id = callback.from_user.id
 
     if user_id != OWNER_ID and not await database.is_approved(user_id):
-        await callback.answer()
+        await safe_answer(callback)
         return
 
     lang = await database.get_user_language(user_id)
@@ -1315,7 +1441,7 @@ async def account_callback(callback: CallbackQuery):
             account_keyboard(lang)
         )
 
-    await callback.answer()
+    await safe_answer(callback)
 
 
 # ---------- Darsga kirish (davomat belgilash) ----------
@@ -1331,7 +1457,7 @@ async def join_callback(callback: CallbackQuery):
     user_id = callback.from_user.id
 
     if user_id != OWNER_ID and not await database.is_approved(user_id):
-        await callback.answer()
+        await safe_answer(callback)
         return
 
     lang = await database.get_user_language(user_id)
@@ -1356,10 +1482,10 @@ async def join_callback(callback: CallbackQuery):
     credentials = await database.get_student_credentials(user_id)
 
     if not lesson or not credentials:
-        await callback.answer(texts["join_not_found"], show_alert=True)
+        await safe_answer(callback, texts["join_not_found"], show_alert=True)
         return
 
-    await callback.answer(texts["join_marking"])
+    await safe_answer(callback, texts["join_marking"])
 
     ok, error = False, None
 
@@ -1471,16 +1597,10 @@ async def unblock_command(message: Message):
         logger.warning("Blokdan chiqarilgan foydalanuvchiga xabar yuborilmadi")
 
 
-@dp.message(Command("broadcast"), F.from_user.id == OWNER_ID)
-async def broadcast_command(message: Message):
-    text = (message.text or "").partition(" ")[2].strip()
+_background_tasks = set()
 
-    if not text:
-        await message.answer("Foydalanish: /broadcast Xabar matni")
-        return
 
-    ids = await database.get_user_ids("approved")
-
+async def _run_broadcast(ids, text, report_to):
     sent = failed = 0
 
     for telegram_id in ids:
@@ -1492,7 +1612,27 @@ async def broadcast_command(message: Message):
 
         await asyncio.sleep(0.05)  # Telegram chegarasidan oshmaslik uchun
 
-    await message.answer(f"📣 Yuborildi: {sent}\nYuborilmadi: {failed}")
+    await report_to.answer(f"📣 Yuborildi: {sent}\nYuborilmadi: {failed}")
+
+
+@dp.message(Command("broadcast"), F.from_user.id == OWNER_ID)
+async def broadcast_command(message: Message):
+    text = (message.text or "").partition(" ")[2].strip()
+
+    if not text:
+        await message.answer("Foydalanish: /broadcast Xabar matni")
+        return
+
+    ids = await database.get_user_ids("approved")
+
+    # Fonda yuboriladi: administrator boshqa tugmalarni bemalol ishlata oladi
+    task = asyncio.create_task(_run_broadcast(ids, text, message))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+    await message.answer(
+        f"📣 {len(ids)} ta foydalanuvchiga yuborish boshlandi. Tugagach hisobot beraman."
+    )
 
 
 # ==========================================
@@ -1500,41 +1640,22 @@ async def broadcast_command(message: Message):
 # ==========================================
 
 
-@dp.message(F.text)
-async def menu_handler(message: Message):
+# Tartib muhim: avval aniq menyu tugmalari, keyin login/parol holatlari, eng oxirida boshqa matn.
+# Shunda login/parol so'ralayotganda menyu tugmasi bosilsa, u login/parol sifatida qabul qilinmaydi.
+
+@dp.message(F.text.in_(MENU_LABELS))
+async def menu_button_handler(message: Message, state: FSMContext):
 
     user_id = message.from_user.id
 
-    # Administrator
-    if user_id == OWNER_ID:
-        lang = await database.get_user_language(user_id)
+    lang = await get_approved_lang(message)
 
-        if lang not in LANGUAGES:
-            lang = "uz"
-
-    else:
-        user = await database.get_user(user_id)
-
-        if not user:
-            await message.answer("Iltimos, avval /start buyrug‘ini yuboring.")
-            return
-
-        if user["status"] != "approved":
-            lang = await database.get_user_language(user_id)
-
-            await show_access_status(
-                message,
-                user["status"],
-                lang
-            )
-            return
-
-        lang = await database.get_user_language(user_id)
-
-        if lang not in LANGUAGES:
-            lang = "uz"
+    if not lang:
+        return
 
     texts = LANGUAGES[lang]
+
+    await leave_flow(message, state, lang)
 
     if message.text == texts["today"]:
         await send_schedule_to_user(
@@ -1579,7 +1700,21 @@ async def menu_handler(message: Message):
         )
 
     else:
-        # Tugmalardan boshqa har qanday matn
+        # Boshqa tildagi (eski) tugma nomi
+        await send_greeting(message, lang)
+
+
+dp.message.register(receive_username_handler, ConnectStates.waiting_for_username)
+dp.message.register(receive_password_handler, ConnectStates.waiting_for_password)
+
+
+@dp.message(F.text)
+async def menu_handler(message: Message):
+    """Tugmalardan boshqa har qanday matn: salom + tugmalarni qayta ochish."""
+
+    lang = await get_approved_lang(message)
+
+    if lang:
         await send_greeting(message, lang)
 
 

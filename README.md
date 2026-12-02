@@ -13,6 +13,7 @@ Meet havolasi bilan eslatma yuboradi.
 - 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
 - 🔐 «Tizimga kirish/chiqish» tugmasi: ulanmagan bo'lsa login-parol so'raydi, ulangan bo'lsa portal ismi bilan holatni va «Tizimdan chiqish» tugmasini ko'rsatadi
 - 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
+- 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
 - Admin: `/stats`, `/users`, `/block ID`, `/unblock ID`, `/broadcast matn`
 
@@ -41,4 +42,5 @@ python tests/test_scheduler.py
 python tests/test_portal_http.py
 python tests/test_portal_fallback.py
 python tests/test_main_handlers.py
+python tests/test_concurrency.py
 ```
