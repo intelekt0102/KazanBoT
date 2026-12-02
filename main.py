@@ -207,11 +207,11 @@ LANGUAGES = {
         "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
         "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
-            "🔑 Universitet saytidagi shaxsiy loginingizni yuboring.\n\n"
+            "🔑 Universitet saytidagi shaxsiy loginingizni yuboring:\n\n"
             "Bekor qilish uchun /cancel buyrug‘ini yuboring."
         ),
         "enter_password": (
-            "🔒 Endi parolingizni yuboring.\n\n"
+            "🔒 Endi parolingizni yuboring:\n\n"
             "Xavfsizlik uchun yuborgan xabaringiz o‘chiriladi."
         ),
         "credentials_saved": (
@@ -242,11 +242,11 @@ LANGUAGES = {
         "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
         "connect": "🔐 Вход/выход",
         "enter_username": (
-            "🔑 Отправьте ваш личный логин на сайте университета..\n\n"
+            "🔑 Отправьте ваш личный логин на сайте университета: \n\n"
             "Для отмены отправьте /cancel."
         ),
         "enter_password": (
-            "🔒 Теперь отправьте пароль. \n\n"
+            "🔒 Теперь отправьте пароль: \n\n"
             "В целях безопасности отправленное сообщение будет удалено."
         ),
         "credentials_saved": (
