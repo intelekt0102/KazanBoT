@@ -35,6 +35,15 @@ EXTRA_TEXTS = {
         "btn_portal": "🌐 Portal jadvali",
         "no_link_hint": "ℹ️ Dars havolasi portalda hali ko‘rinmayapti. Pastdagi tugma orqali portalga kiring.",
         "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
+        "join_not_found": "Bu dars jadvalingizda topilmadi. /today orqali jadvalni yangilang.",
+        "join_marking": "⏳ Davomat belgilanmoqda...",
+        "join_ok": "✅ Davomat belgilandi. Darsga kirish uchun tugmani bosing:",
+        "join_failed": (
+            "⚠️ Davomatni avtomatik belgilab bo‘lmadi{err}.\n\n"
+            "Davomat hisoblanishi uchun portal jadvalidagi «Darsga kirish» tugmasidan foydalaning. "
+            "Meet havolasi ham quyida:"
+        ),
+        "btn_open_meet": "🎥 Meet'ni ochish",
         "auth_failed": (
             "⚠️ Universitet portali login yoki parolingizni qabul qilmadi, "
             "shuning uchun eslatmalar to‘xtadi.\n\n"
@@ -88,6 +97,15 @@ EXTRA_TEXTS = {
         "btn_portal": "🌐 Расписание на портале",
         "no_link_hint": "ℹ️ Ссылка на занятие пока не появилась на портале. Зайдите на портал кнопкой ниже.",
         "digest_title": "🌅 <b>Доброе утро! Ваши занятия на сегодня:</b>",
+        "join_not_found": "Это занятие не найдено в вашем расписании. Обновите расписание через /today.",
+        "join_marking": "⏳ Отмечаю посещение...",
+        "join_ok": "✅ Посещение отмечено. Нажмите кнопку, чтобы войти на занятие:",
+        "join_failed": (
+            "⚠️ Не удалось автоматически отметить посещение{err}.\n\n"
+            "Чтобы посещение засчиталось, войдите через кнопку «Войти на занятие» в расписании на портале. "
+            "Ссылка на Meet ниже:"
+        ),
+        "btn_open_meet": "🎥 Открыть Meet",
         "auth_failed": (
             "⚠️ Портал не принял ваш логин или пароль, поэтому напоминания остановлены.\n\n"
             "Чтобы подключиться заново, отправьте /connect."

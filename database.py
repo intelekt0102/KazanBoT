@@ -18,7 +18,7 @@ async def connect_db():
     pool = await asyncpg.create_pool(
         dsn=DATABASE_URL,
         min_size=1,
-        max_size=5,
+        max_size=10,
         command_timeout=30,
         ssl=os.getenv("DATABASE_SSL", "require")
     )

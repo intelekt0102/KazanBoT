@@ -237,6 +237,7 @@ def parse_schedule(page_html):
                 "teacher": get_text(".ws-teacher"),
                 "meet_link": meet_link,
                 "lesson_id": lesson_id,
+                "visit_id": visit_id,
                 "status": status
             })
 

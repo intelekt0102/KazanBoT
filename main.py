@@ -20,7 +20,9 @@ from schedule import (
     humanize_minutes,
     TZ,
 )
-from service import get_student_schedule_data
+from service import get_student_schedule_data, load_cached_schedule
+import portal_http
+from portal import get_schedule_url
 from scheduler import reminder_loop
 from texts_extra import EXTRA_TEXTS
 
@@ -1179,6 +1181,74 @@ async def disconnect_command(message: Message):
             LANGUAGES[lang]["delete_confirm"],
             reply_markup=delete_confirm_keyboard(lang)
         )
+
+
+# ---------- Darsga kirish (davomat belgilash) ----------
+
+@dp.callback_query(F.data.startswith("join:"))
+async def join_callback(callback: CallbackQuery):
+    """
+    Portaldagi "Darsga kirish" tugmasi avval /api/visitOnlineLesson ni chaqiradi
+    (davomat), keyin Meet'ga o'tkazadi. Bot ham FAQAT foydalanuvchi tugmani bosganda
+    xuddi shuni qiladi.
+    """
+
+    user_id = callback.from_user.id
+
+    if user_id != OWNER_ID and not await database.is_approved(user_id):
+        await callback.answer()
+        return
+
+    lang = await database.get_user_language(user_id)
+
+    if lang not in LANGUAGES:
+        lang = "uz"
+
+    texts = LANGUAGES[lang]
+
+    visit_id = callback.data.split(":", 1)[1]
+
+    # Darsni callback'dan emas, foydalanuvchining O'Z jadvalidan topamiz
+    cached = await load_cached_schedule(user_id)
+
+    lesson = None
+
+    for day in (cached["data"] if cached else []):
+        for item in day.get("lessons", []):
+            if str(item.get("visit_id") or item.get("lesson_id")) == visit_id and item.get("meet_link"):
+                lesson = item
+
+    credentials = await database.get_student_credentials(user_id)
+
+    if not lesson or not credentials:
+        await callback.answer(texts["join_not_found"], show_alert=True)
+        return
+
+    await callback.answer(texts["join_marking"])
+
+    ok, error = False, None
+
+    try:
+        ok, error = await portal_http.visit_online_lesson(
+            credentials["username"], credentials["password"], visit_id, lang
+        )
+    except Exception:
+        logger.exception("Davomatni belgilashda xatolik. ID: %s", user_id)
+
+    if ok:
+        text = texts["join_ok"]
+    else:
+        text = texts["join_failed"].format(
+            err=f" ({escape(error)})" if error else ""
+        )
+
+    await callback.message.answer(
+        text,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=texts["btn_open_meet"], url=lesson["meet_link"])],
+            [InlineKeyboardButton(text=texts["btn_portal"], url=get_schedule_url(lang))],
+        ])
+    )
 
 
 # ---------- Administrator buyruqlari ----------

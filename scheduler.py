@@ -36,7 +36,7 @@ PRE_LESSON_REFRESH_MINUTES = 4     # dars yaqinlashganda jadval shu yoshdan eski
 DIGEST_REFRESH_MINUTES = 60
 FAILURE_BACKOFF = timedelta(minutes=10)
 AUTH_BACKOFF = timedelta(hours=6)
-MAX_PARALLEL_USERS = 5
+MAX_PARALLEL_USERS = 10
 
 
 _backoff = {}      # telegram_id -> shu vaqtgacha portalga murojaat qilmaymiz
@@ -115,7 +115,18 @@ def _lesson_keyboard(lesson, lang):
     texts = _texts(lang)
     rows = []
 
-    if lesson.get("meet_link"):
+    visit_id = lesson.get("visit_id") or lesson.get("lesson_id")
+
+    if lesson.get("meet_link") and visit_id:
+        # Portaldagi tugma avval davomatni belgilaydi, keyin Meet'ga o'tkazadi.
+        # Bot ham xuddi shunday qiladi: foydalanuvchi tugmani bosganda (avtomatik emas!).
+        rows.append([
+            InlineKeyboardButton(
+                text=texts["btn_meet"], callback_data=f"join:{visit_id}"
+            )
+        ])
+
+    elif lesson.get("meet_link"):
         rows.append([
             InlineKeyboardButton(text=texts["btn_meet"], url=lesson["meet_link"])
         ])
@@ -176,6 +187,41 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
     return True
 
 
+async def send_due_reminders(
+    bot, telegram_id, lang, schedule, now, remind_minutes, only_with_link=False
+):
+    """Vaqti kelgan eslatmalarni yuboradi. Takror yuborilmaydi (xotira + baza belgisi)."""
+
+    for item in lessons_due(schedule, now, remind_minutes):
+        if only_with_link and not item["lesson"].get("meet_link"):
+            continue
+
+        marker = (telegram_id, item["key"])
+
+        if marker in _done:
+            continue
+
+        _done.add(marker)
+
+        if not await database.claim_notification(
+            telegram_id, "lesson", item["key"]
+        ):
+            continue
+
+        try:
+            await send_reminder(bot, telegram_id, lang, item)
+
+        except (TelegramForbiddenError, asyncio.CancelledError):
+            raise
+
+        except Exception:
+            logger.exception("Eslatma yuborilmadi: %s", telegram_id)
+            await database.release_notification(
+                telegram_id, "lesson", item["key"]
+            )
+            _done.discard(marker)
+
+
 # ==========================================
 # BITTA FOYDALANUVCHINI TEKSHIRISH
 # ==========================================
@@ -198,9 +244,17 @@ async def process_user(bot, target, now):
         and (telegram_id, digest_key) not in _done
     )
 
-    # Qaysi darslar uchun eslatma hali yuborilmagan?
     cached = await load_cached_schedule(telegram_id)
 
+    # 0. Havolasi keshda bor darslarning eslatmasi DARHOL yuboriladi:
+    #    portal sekin yoki navbat uzun bo'lsa ham eslatma kechikmaydi.
+    if wants_reminders and cached and cached["same_week"]:
+        await send_due_reminders(
+            bot, telegram_id, lang, cached["data"], now,
+            target["remind_minutes"], only_with_link=True
+        )
+
+    # Qaysi darslar uchun eslatma hali yuborilmagan?
     pending = []
 
     if wants_reminders and cached and cached["same_week"]:
@@ -217,7 +271,10 @@ async def process_user(bot, target, now):
     if digest_pending:
         max_age = min(max_age, DIGEST_REFRESH_MINUTES)
 
-    if pending:
+    # Dars oldidan portalga FAQAT havola hali ko'rinmagan bo'lsa boramiz.
+    # Havola keshda bo'lsa, ko'p foydalanuvchi bir vaqtda darsga kirganda
+    # ham portalga ortiqcha yuk tushmaydi.
+    if any(not item["lesson"].get("meet_link") for item in pending):
         max_age = min(max_age, PRE_LESSON_REFRESH_MINUTES)
 
     try:
@@ -252,33 +309,11 @@ async def process_user(bot, target, now):
                 )
                 _done.discard((telegram_id, digest_key))
 
-    # 2. Dars oldidan eslatmalar (jadval yangilangan bo'lishi mumkin — qayta hisoblaymiz)
+    # 2. Qolgan eslatmalar (jadval yangilangan bo'lishi mumkin — qayta hisoblaymiz)
     if wants_reminders:
-        for item in lessons_due(schedule, now, target["remind_minutes"]):
-            marker = (telegram_id, item["key"])
-
-            if marker in _done:
-                continue
-
-            _done.add(marker)
-
-            if not await database.claim_notification(
-                telegram_id, "lesson", item["key"]
-            ):
-                continue
-
-            try:
-                await send_reminder(bot, telegram_id, lang, item)
-
-            except (TelegramForbiddenError, asyncio.CancelledError):
-                raise
-
-            except Exception:
-                logger.exception("Eslatma yuborilmadi: %s", telegram_id)
-                await database.release_notification(
-                    telegram_id, "lesson", item["key"]
-                )
-                _done.discard(marker)
+        await send_due_reminders(
+            bot, telegram_id, lang, schedule, now, target["remind_minutes"]
+        )
 
 
 # ==========================================

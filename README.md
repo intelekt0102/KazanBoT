@@ -7,6 +7,8 @@ Meet havolasi bilan eslatma yuboradi.
 - 📅 Bugungi darslar, ⏭ keyingi dars, 📚 haftalik jadval (`/today`, `/next`, `/week`)
 - ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (havola + portal tugmasi)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
+- 🎥 Eslatmadagi «Darsga kirish» tugmasi portaldagi tugma kabi davomatni belgilaydi, so'ng Meet havolasini beradi
+- ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
 - 🗑 `/disconnect` — login-parol va jadvalni bazadan to'liq o'chirish
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
@@ -20,6 +22,8 @@ Meet havolasi bilan eslatma yuboradi.
 | `DATABASE_URL` | PostgreSQL manzili |
 | `FERNET_KEY` | Parollarni shifrlash kaliti |
 | `DATABASE_SSL` | (ixtiyoriy) `require` (standart) yoki `disable` |
+| `BROWSER_SLOTS` | (ixtiyoriy) bir vaqtdagi brauzerlar soni, standart `2` |
+| `PORTAL_HTTP` | (ixtiyoriy) `0` — HTTP-kirishni o'chirib, faqat Chromium ishlatadi |
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
 
 ## Kalitni almashtirish
@@ -32,4 +36,6 @@ Meet havolasi bilan eslatma yuboradi.
 pip install beautifulsoup4
 python tests/test_schedule.py
 python tests/test_scheduler.py
+python tests/test_portal_http.py
+python tests/test_portal_fallback.py
 ```

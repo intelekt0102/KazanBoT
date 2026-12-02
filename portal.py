@@ -1,6 +1,10 @@
 
+import os
+import time
 import asyncio
 import logging
+
+import portal_http
 
 from playwright.sync_api import (
     sync_playwright,
@@ -11,7 +15,7 @@ from playwright.sync_api import (
 logger = logging.getLogger(__name__)
 
 # Bir vaqtda ochiladigan brauzerlar soni (server xotirasini himoya qiladi)
-_BROWSER_SLOTS = asyncio.Semaphore(2)
+_BROWSER_SLOTS = asyncio.Semaphore(int(os.getenv("BROWSER_SLOTS", "2")))
 
 
 # ==========================================
@@ -272,16 +276,45 @@ def get_portal_schedule_sync(username, password, lang="uz"):
 # 5. ASINXRON PORTAL FUNKSIYASI
 # ==========================================
 
+# HTTP yo'li ishlamay qolsa (lekin Playwright ishlasa), shu vaqtgacha HTTP'ni o'tkazib yuboramiz
+_HTTP_RETRY_AFTER_SECONDS = 1800
+_http_disabled_until = 0.0
+
+
 async def get_portal_schedule(username, password, lang="uz"):
     """
-    Sinxron Playwright kodini alohida threadda bajaradi.
-    Aiogram event loop bloklanib qolmaydi.
+    1) Tez yo'l: brauzersiz HTTP-kirish (~1 soniya, xotira deyarli yo'q).
+    2) Zaxira: Playwright (Chromium). Login/parol xatosini aynan shu yo'l aniqlaydi.
     """
 
+    global _http_disabled_until
+
+    use_http = (
+        os.getenv("PORTAL_HTTP", "1") != "0"
+        and time.monotonic() >= _http_disabled_until
+    )
+
+    if use_http:
+        try:
+            return await portal_http.get_schedule_html(username, password, lang)
+
+        except Exception as error:
+            logger.info("HTTP-kirish o'xshamadi, Playwright'ga o'tilmoqda: %s", error)
+
     async with _BROWSER_SLOTS:
-        return await asyncio.to_thread(
+        html = await asyncio.to_thread(
             get_portal_schedule_sync,
             username,
             password,
             lang
         )
+
+    # HTTP o'xshamadi, Playwright esa ishladi -> muammo parolda emas, HTTP usulida.
+    if use_http:
+        _http_disabled_until = time.monotonic() + _HTTP_RETRY_AFTER_SECONDS
+        logger.warning(
+            "HTTP-kirish ishlamadi, Playwright ishladi. "
+            "HTTP 30 daqiqaga o'chirildi."
+        )
+
+    return html
