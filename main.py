@@ -11,7 +11,18 @@ from portal import (
     get_portal_schedule,
     PortalAuthenticationError
 )
-from schedule import parse_schedule, format_schedule
+from schedule import (
+    parse_schedule,
+    format_schedule,
+    format_lesson,
+    get_today_schedule,
+    find_next_lesson,
+    humanize_minutes,
+    TZ,
+)
+from service import get_student_schedule_data
+from scheduler import reminder_loop
+from texts_extra import EXTRA_TEXTS
 
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -158,6 +169,10 @@ LANGUAGES = {
 # 4. KLAVIATURALAR
 # ==========================================
 
+for _lang, _texts in EXTRA_TEXTS.items():
+    LANGUAGES[_lang].update(_texts)
+
+
 def language_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -175,10 +190,18 @@ def main_keyboard(lang):
 
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=texts["connect"])],
-            [KeyboardButton(text=texts["today"])],
-            [KeyboardButton(text=texts["weekly"])],
-            [KeyboardButton(text=texts["refresh"])],
+            [
+                KeyboardButton(text=texts["today"]),
+                KeyboardButton(text=texts["next"])
+            ],
+            [
+                KeyboardButton(text=texts["weekly"]),
+                KeyboardButton(text=texts["refresh"])
+            ],
+            [
+                KeyboardButton(text=texts["settings"]),
+                KeyboardButton(text=texts["connect"])
+            ],
             [
                 KeyboardButton(text=texts["help"]),
                 KeyboardButton(text=texts["change_language"])
@@ -204,38 +227,6 @@ def approval_keyboard(telegram_id):
         ]
     )
 
-
-
-# ==========================================
-# BUGUNGI KUNNI ANIQLASH
-# ==========================================
-
-def get_today_schedule(schedule, lang="uz"):
-
-    today = datetime.now(
-        ZoneInfo("Asia/Tashkent")
-    ).weekday()
-
-    day_names = {
-        0: ["dushanba", "понедельник", "monday"],
-        1: ["seshanba", "вторник", "tuesday"],
-        2: ["chorshanba", "среда", "wednesday"],
-        3: ["payshanba", "четверг", "thursday"],
-        4: ["juma", "пятница", "friday"],
-        5: ["shanba", "суббота", "saturday"],
-        6: ["yakshanba", "воскресенье", "sunday"]
-    }
-
-    possible_names = day_names[today]
-
-    for day in schedule:
-
-        day_name = str(day.get("day", "")).strip().lower()
-
-        if any(name in day_name for name in possible_names):
-            return [day]
-
-    return []
 
 
 # ==========================================
@@ -271,67 +262,6 @@ async def show_access_status(message: Message, status: str, lang: str):
 # ==========================================
 # SHAXSIY DARS JADVALINI OLISH
 # ==========================================
-
-
-SCHEDULE_CACHE_HOURS = 2
-
-
-async def get_student_schedule_data(telegram_id, lang="uz", force_refresh=False):
-
-    # 1. Avval bazadagi jadvalni tekshiramiz
-    cached_record = await database.get_student_schedule(telegram_id)
-
-    if cached_record:
-        cached_data = cached_record["schedule_data"]
-
-        if isinstance(cached_data, str):
-            cached_data = json.loads(cached_data)
-
-        fetched_at = cached_record["fetched_at"]
-
-        if fetched_at.tzinfo is None:
-            fetched_at = fetched_at.replace(tzinfo=timezone.utc)
-
-        age = datetime.now(timezone.utc) - fetched_at
-
-        # Kesh 2 soatdan yangi bo'lsa, undan foydalanamiz
-        if not force_refresh and age.total_seconds() < SCHEDULE_CACHE_HOURS * 3600:
-            return cached_data, True, False
-
-    # 2. Kesh yo'q yoki eskirgan bo'lsa, portalga ulanamiz
-    try:
-        credentials = await database.get_student_credentials(telegram_id)
-
-        if not credentials:
-            raise ValueError("Portal hisobi ulanmagan.")
-
-        page_html = await get_portal_schedule(
-            username=credentials["username"],
-            password=credentials["password"],
-            lang=lang
-        )
-
-        schedule = parse_schedule(page_html)
-
-        # Olingan jadvalni PostgreSQL'ga saqlaymiz
-        await database.save_student_schedule(
-            telegram_id,
-            schedule
-        )
-
-        return schedule, False, False
-
-    except Exception:
-        logger.exception(
-            "Jadvalni yangilashda xatolik. Telegram ID: %s",
-            telegram_id
-        )
-
-        # 3. Portal ishlamasa, eski jadvalni qaytaramiz
-        if cached_record:
-            return cached_data, True, True
-
-        raise
 
 
 # ==========================================
@@ -373,7 +303,9 @@ async def send_schedule_to_user(
         schedule, from_cache, stale = await get_student_schedule_data(
             telegram_id=telegram_id,
             lang=lang,
-            force_refresh=force_refresh
+            force_refresh=force_refresh,
+            # "Bugun" uchun jadval yangiroq bo'lishi kerak (dars holati o'zgaradi)
+            max_age_minutes=20 if today_only else 120
         )
 
         if today_only:
@@ -393,11 +325,23 @@ async def send_schedule_to_user(
             await status_message.edit_text(result_text)
             return
 
-        # Har bir kunni alohida xabar qilib yuboramiz
-        for day in schedule:
-            formatted_text = format_schedule([day], lang)
+        # Kunlarni Telegram chegarasidan (4096 belgi) oshirmay, birlashtirib yuboramiz
+        chunks, current = [], ""
 
-            await message.answer(formatted_text)
+        for day in schedule:
+            day_text = format_schedule([day], lang, show_status=today_only)
+
+            if current and len(current) + len(day_text) > 3500:
+                chunks.append(current)
+                current = ""
+
+            current = f"{current}\n\n{day_text}" if current else day_text
+
+        if current:
+            chunks.append(current)
+
+        for chunk in chunks:
+            await message.answer(chunk, disable_web_page_preview=True)
 
         if stale:
             warning = (
@@ -969,6 +913,384 @@ async def receive_password_handler(
         )
 
 # ==========================================
+# YANGI IMKONIYATLAR: KEYINGI DARS, SOZLAMALAR, BUYRUQLAR, ADMIN
+# ==========================================
+
+from aiogram.exceptions import TelegramBadRequest
+
+REMIND_OPTIONS = (5, 10, 15, 30)
+
+
+async def get_approved_lang(message: Message):
+    """
+    Tasdiqlangan foydalanuvchi tilini qaytaradi.
+    Tasdiqlanmagan bo'lsa, holat haqida xabar berib None qaytaradi.
+    """
+
+    user_id = message.from_user.id
+
+    lang = await database.get_user_language(user_id)
+
+    if lang not in LANGUAGES:
+        lang = "uz"
+
+    if user_id == OWNER_ID:
+        return lang
+
+    user = await database.get_user(user_id)
+
+    if not user:
+        await message.answer("Iltimos, avval /start buyrug‘ini yuboring.")
+        return None
+
+    if user["status"] != "approved":
+        await show_access_status(message, user["status"], lang)
+        return None
+
+    return lang
+
+
+# ---------- Keyingi dars ----------
+
+async def send_next_lesson(message: Message, lang: str):
+    texts = LANGUAGES[lang]
+    user_id = message.from_user.id
+
+    if not await database.get_student_credentials(user_id):
+        await message.answer(texts["connect_first"])
+        return
+
+    loading = await message.answer(texts["loading"])
+
+    try:
+        schedule, _, _ = await get_student_schedule_data(
+            user_id, lang, max_age_minutes=20
+        )
+
+    except Exception:
+        logger.exception("Keyingi darsni olishda xatolik. ID: %s", user_id)
+        await loading.edit_text(texts["fetch_error"])
+        return
+
+    now = datetime.now(TZ)
+
+    found = find_next_lesson(schedule, now)
+
+    if not found:
+        await loading.edit_text(texts["no_next_lesson"])
+        return
+
+    day, lesson, start = found
+
+    minutes_left = (start - now).total_seconds() / 60
+
+    title = texts["next_title"].format(
+        day=escape(str(day.get("day", ""))),
+        delta=humanize_minutes(minutes_left, lang)
+    )
+
+    await loading.edit_text(
+        f"{title}\n\n{format_lesson(lesson, lang)}",
+        disable_web_page_preview=True
+    )
+
+
+# ---------- Sozlamalar ----------
+
+def settings_text(settings, lang):
+    texts = LANGUAGES[lang]
+
+    return texts["settings_text"].format(
+        rem=texts["on"] if settings["reminders_enabled"] else texts["off"],
+        min=settings["remind_minutes"],
+        dig=texts["on"] if settings["morning_digest"] else texts["off"]
+    )
+
+
+def settings_keyboard(settings, lang):
+    texts = LANGUAGES[lang]
+
+    rem_mark = "✅" if settings["reminders_enabled"] else "❌"
+    dig_mark = "✅" if settings["morning_digest"] else "❌"
+
+    minute_buttons = [
+        InlineKeyboardButton(
+            text=(
+                f"{'✅ ' if minutes == settings['remind_minutes'] else ''}"
+                f"{minutes} {texts['min_short']}"
+            ),
+            callback_data=f"set:min:{minutes}"
+        )
+        for minutes in REMIND_OPTIONS
+    ]
+
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=f"{texts['set_reminders']}: {rem_mark}",
+            callback_data="set:rem"
+        )],
+        minute_buttons,
+        [InlineKeyboardButton(
+            text=f"{texts['set_digest']}: {dig_mark}",
+            callback_data="set:dig"
+        )],
+        [InlineKeyboardButton(
+            text=texts["set_delete"],
+            callback_data="set:del"
+        )],
+    ])
+
+
+def delete_confirm_keyboard(lang):
+    texts = LANGUAGES[lang]
+
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=texts["delete_yes"], callback_data="set:delyes"),
+        InlineKeyboardButton(text=texts["delete_no"], callback_data="set:back"),
+    ]])
+
+
+async def send_settings(message: Message, lang: str):
+    settings = await database.get_user_settings(message.from_user.id)
+
+    await message.answer(
+        settings_text(settings, lang),
+        reply_markup=settings_keyboard(settings, lang)
+    )
+
+
+@dp.callback_query(F.data.startswith("set:"))
+async def settings_callback(callback: CallbackQuery):
+    user_id = callback.from_user.id
+
+    if user_id != OWNER_ID and not await database.is_approved(user_id):
+        await callback.answer()
+        return
+
+    lang = await database.get_user_language(user_id)
+
+    if lang not in LANGUAGES:
+        lang = "uz"
+
+    texts = LANGUAGES[lang]
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    settings = await database.get_user_settings(user_id)
+
+    async def show(text, keyboard):
+        try:
+            await callback.message.edit_text(text, reply_markup=keyboard)
+        except TelegramBadRequest:
+            pass  # "message is not modified"
+
+    if action == "del":
+        await show(texts["delete_confirm"], delete_confirm_keyboard(lang))
+        await callback.answer()
+        return
+
+    if action == "delyes":
+        await database.delete_student_data(user_id)
+        await show(texts["deleted"], None)
+        await callback.answer()
+        return
+
+    if action == "rem":
+        await database.update_user_settings(
+            user_id, reminders_enabled=not settings["reminders_enabled"]
+        )
+
+    elif action == "dig":
+        await database.update_user_settings(
+            user_id, morning_digest=not settings["morning_digest"]
+        )
+
+    elif action == "min" and len(parts) == 3 and parts[2].isdigit():
+        minutes = int(parts[2])
+
+        if minutes in REMIND_OPTIONS:
+            await database.update_user_settings(
+                user_id, remind_minutes=minutes
+            )
+
+    settings = await database.get_user_settings(user_id)
+
+    await show(
+        settings_text(settings, lang),
+        settings_keyboard(settings, lang)
+    )
+
+    await callback.answer()
+
+
+# ---------- Buyruqlar (menyudagi tugmalarning o'rniga ham ishlaydi) ----------
+
+@dp.message(Command("today"))
+async def today_command(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await send_schedule_to_user(
+            message, message.from_user.id, lang, today_only=True
+        )
+
+
+@dp.message(Command("week"))
+async def week_command(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await send_schedule_to_user(
+            message, message.from_user.id, lang, today_only=False
+        )
+
+
+@dp.message(Command("next"))
+async def next_command(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await send_next_lesson(message, lang)
+
+
+@dp.message(Command("settings"))
+async def settings_command(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await send_settings(message, lang)
+
+
+@dp.message(Command("help"))
+async def help_command(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await message.answer(LANGUAGES[lang]["help_text"])
+
+
+@dp.message(Command("disconnect"))
+async def disconnect_command(message: Message):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await message.answer(
+            LANGUAGES[lang]["delete_confirm"],
+            reply_markup=delete_confirm_keyboard(lang)
+        )
+
+
+# ---------- Administrator buyruqlari ----------
+
+@dp.message(Command("stats"), F.from_user.id == OWNER_ID)
+async def stats_command(message: Message):
+    stats = await database.get_stats()
+    by_status = stats["by_status"]
+
+    await message.answer(
+        "📊 <b>Statistika</b>\n\n"
+        f"👥 Jami: {sum(by_status.values())}\n"
+        f"✅ Tasdiqlangan: {by_status.get('approved', 0)}\n"
+        f"⏳ Kutilmoqda: {by_status.get('pending', 0)}\n"
+        f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n"
+        f"🚫 Bloklangan: {by_status.get('blocked', 0)}\n\n"
+        f"🔐 Portal ulangan: {stats['connected']}\n"
+        f"🔔 Eslatma yoqilgan: {stats['with_reminders']}"
+    )
+
+
+@dp.message(Command("users"), F.from_user.id == OWNER_ID)
+async def users_command(message: Message):
+    icons = {
+        "approved": "✅", "pending": "⏳",
+        "rejected": "❌", "blocked": "🚫"
+    }
+
+    rows = await database.list_users(30)
+
+    if not rows:
+        await message.answer("Foydalanuvchilar yo'q.")
+        return
+
+    lines = [
+        f"{icons.get(row['status'], '•')} {escape(row['full_name'] or '-')} "
+        f"— <code>{row['telegram_id']}</code>"
+        for row in rows
+    ]
+
+    await message.answer(
+        "👥 <b>Oxirgi foydalanuvchilar</b>\n\n" + "\n".join(lines)
+    )
+
+
+async def _change_status(message: Message, status: str):
+    parts = (message.text or "").split()
+
+    if len(parts) != 2 or not parts[1].lstrip("-").isdigit():
+        await message.answer("Foydalanish: /block 123456789 yoki /unblock 123456789")
+        return None
+
+    telegram_id = int(parts[1])
+
+    if not await database.get_user(telegram_id):
+        await message.answer("Bunday foydalanuvchi topilmadi.")
+        return None
+
+    await database.update_user_status(telegram_id, status)
+
+    return telegram_id
+
+
+@dp.message(Command("block"), F.from_user.id == OWNER_ID)
+async def block_command(message: Message):
+    telegram_id = await _change_status(message, "blocked")
+
+    if telegram_id:
+        await message.answer(f"🚫 <code>{telegram_id}</code> bloklandi.")
+
+
+@dp.message(Command("unblock"), F.from_user.id == OWNER_ID)
+async def unblock_command(message: Message):
+    telegram_id = await _change_status(message, "approved")
+
+    if not telegram_id:
+        return
+
+    await message.answer(f"✅ <code>{telegram_id}</code> blokdan chiqarildi.")
+
+    try:
+        lang = await database.get_user_language(telegram_id)
+        await send_main_menu_for_user(telegram_id, lang)
+    except Exception:
+        logger.warning("Blokdan chiqarilgan foydalanuvchiga xabar yuborilmadi")
+
+
+@dp.message(Command("broadcast"), F.from_user.id == OWNER_ID)
+async def broadcast_command(message: Message):
+    text = (message.text or "").partition(" ")[2].strip()
+
+    if not text:
+        await message.answer("Foydalanish: /broadcast Xabar matni")
+        return
+
+    ids = await database.get_user_ids("approved")
+
+    sent = failed = 0
+
+    for telegram_id in ids:
+        try:
+            await bot.send_message(telegram_id, escape(text))
+            sent += 1
+        except Exception:
+            failed += 1
+
+        await asyncio.sleep(0.05)  # Telegram chegarasidan oshmaslik uchun
+
+    await message.answer(f"📣 Yuborildi: {sent}\nYuborilmadi: {failed}")
+
+
+# ==========================================
 # 9. ASOSIY MENYU
 # ==========================================
 
@@ -1034,6 +1356,12 @@ async def menu_handler(message: Message):
             force_refresh=True
         )
 
+    elif message.text == texts["next"]:
+        await send_next_lesson(message, lang)
+
+    elif message.text == texts["settings"]:
+        await send_settings(message, lang)
+
     elif message.text == texts["help"]:
         await message.answer(texts["help_text"])
 
@@ -1056,12 +1384,41 @@ async def main():
 
     await database.connect_db()
 
+    # Administrator doim tasdiqlangan bo'lsin
+    await database.ensure_owner(OWNER_ID)
+
+    # FERNET_KEY almashtirilgan bo'lsa (FERNET_ROTATE=1) parollar qayta shifrlanadi
+    if os.getenv("FERNET_ROTATE") == "1":
+        count = await database.rotate_all_credentials()
+        logger.info("%s ta hisob yangi kalit bilan qayta shifrlandi.", count)
+
+    from aiogram.types import BotCommand
+
+    await bot.set_my_commands([
+        BotCommand(command="today", description="Bugungi darslar"),
+        BotCommand(command="next", description="Keyingi dars"),
+        BotCommand(command="week", description="Haftalik jadval"),
+        BotCommand(command="settings", description="Eslatma sozlamalari"),
+        BotCommand(command="connect", description="Portal hisobini ulash"),
+        BotCommand(command="disconnect", description="Ma'lumotlarimni o'chirish"),
+        BotCommand(command="help", description="Yordam"),
+    ])
+
+    reminder_task = asyncio.create_task(reminder_loop(bot))
+
     try:
         logger.info("Telegram bot polling boshlandi.")
 
         await dp.start_polling(bot)
 
     finally:
+        reminder_task.cancel()
+
+        try:
+            await reminder_task
+        except asyncio.CancelledError:
+            pass
+
         await database.close_db()
         await bot.session.close()
 

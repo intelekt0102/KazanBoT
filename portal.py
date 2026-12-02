@@ -10,6 +10,9 @@ from playwright.sync_api import (
 
 logger = logging.getLogger(__name__)
 
+# Bir vaqtda ochiladigan brauzerlar soni (server xotirasini himoya qiladi)
+_BROWSER_SLOTS = asyncio.Semaphore(2)
+
 
 # ==========================================
 # 1. MAXSUS XATOLIKLAR
@@ -101,6 +104,18 @@ def get_portal_schedule_sync(username, password, lang="uz"):
                 )
 
                 context = browser.new_context()
+
+                # Rasm, video va shriftlar kerak emas — tezlik uchun to'xtatamiz
+                context.route(
+                    "**/*",
+                    lambda route: (
+                        route.abort()
+                        if route.request.resource_type in (
+                            "image", "media", "font"
+                        )
+                        else route.continue_()
+                    )
+                )
 
                 page = context.new_page()
 
@@ -263,9 +278,10 @@ async def get_portal_schedule(username, password, lang="uz"):
     Aiogram event loop bloklanib qolmaydi.
     """
 
-    return await asyncio.to_thread(
-        get_portal_schedule_sync,
-        username,
-        password,
-        lang
-    )
+    async with _BROWSER_SLOTS:
+        return await asyncio.to_thread(
+            get_portal_schedule_sync,
+            username,
+            password,
+            lang
+        )
