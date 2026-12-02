@@ -207,16 +207,16 @@ LANGUAGES = {
         "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
         "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
-            "🔑 Universitet portalidagi login yoki emailingizni yuboring.\n\n"
+            "🔑 Universitet saytidagi shaxsiy loginingizni yuboring.\n\n"
             "Bekor qilish uchun /cancel buyrug‘ini yuboring."
         ),
         "enter_password": (
-            "🔒 Endi universitet portalidagi parolingizni yuboring.\n\n"
+            "🔒 Endi parolingizni yuboring.\n\n"
             "Xavfsizlik uchun yuborgan xabaringiz o‘chiriladi."
         ),
         "credentials_saved": (
-            "✅ <b>Portal hisobingiz muvaffaqiyatli saqlandi!</b>\n\n"
-            "Endi shaxsiy dars jadvalingizni olish imkoniyatini ulashimiz mumkin."
+            "✅ <b>Tabriklaymiz! Siz shaxsiy profilingizga muvaffaqiyatli ulandingiz!</b>\n\n"
+            "Endi shaxsiy dars jadvalingizni olish imkoniyatiga egasiz."
         ),
         "credentials_error": (
             "❌ Ma’lumotlarni saqlashda xatolik yuz berdi. "
@@ -242,17 +242,16 @@ LANGUAGES = {
         "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
         "connect": "🔐 Вход/выход",
         "enter_username": (
-            "🔑 Отправьте логин или электронную почту "
-            "от вашего университетского портала.\n\n"
+            "🔑 Отправьте ваш личный логин на сайте университета..\n\n"
             "Для отмены отправьте /cancel."
         ),
         "enter_password": (
-            "🔒 Теперь отправьте пароль от университетского портала.\n\n"
+            "🔒 Теперь отправьте пароль. \n\n"
             "В целях безопасности отправленное сообщение будет удалено."
         ),
         "credentials_saved": (
-            "✅ <b>Данные вашего аккаунта успешно сохранены!</b>\n\n"
-            "Теперь можно подключить получение вашего расписания."
+            "✅ <b>Поздравляем! Вы успешно подключились к своему личному профилю!</b>\n\n"
+            "Теперь вы можете получить своё личное расписание занятий."
         ),
         "credentials_error": (
             "❌ Ошибка при сохранении данных. Попробуйте позже."
@@ -399,7 +398,7 @@ async def send_schedule_to_user(
 
         if not credentials:
             await message.answer(
-                "🔐 Avval «Portal hisobini ulash» tugmasi orqali "
+                "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali "
                 "universitet hisobingizni ulang."
             )
             return
@@ -457,10 +456,10 @@ async def send_schedule_to_user(
 
         if stale:
             warning = (
-                "⚠️ Portal vaqtincha ishlamayapti. "
+                "⚠️ Universitet sayti vaqtincha ishlamayapti. "
                 "Oxirgi saqlangan jadval ko‘rsatildi."
                 if lang == "uz"
-                else "⚠️ Портал временно недоступен. "
+                else "⚠️ Сайт университета временно не работает. "
                      "Показано последнее сохранённое расписание."
             )
 
@@ -485,10 +484,10 @@ async def send_schedule_to_user(
 
         error_text = (
             "❌ Jadvalni olishda xatolik yuz berdi.\n\n"
-            "Portal hisobingizni tekshiring yoki keyinroq urinib ko‘ring."
+            "Universitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring."
             if lang == "uz"
             else "❌ Не удалось получить расписание.\n\n"
-                 "Проверьте данные аккаунта или попробуйте позже."
+                 "Проверьте ваши личные данные на сайте университета или попробуйте позже."
         )
 
         if status_message:
@@ -929,10 +928,9 @@ async def receive_password_handler(
         return
 
     checking_text = (
-        "⏳ Universitet portaliga ulanmoqda. Iltimos, kuting..."
+        "⏳ Universitet saytidagi shaxsiy profilingizga ulanmoqda. Iltimos, kuting..."
         if lang == "uz"
-        else "⏳ Подключаемся к университетскому порталу. "
-             "Пожалуйста, подождите..."
+        else "⏳ Подключение к вашему личному профилю на сайте университета. Пожалуйста, подождите..."
     )
 
     status_message = await message.answer(checking_text)
@@ -956,7 +954,7 @@ async def receive_password_handler(
 
         except ValueError:
             logger.exception(
-                "Portal ochildi, lekin jadval HTML tuzilishi "
+                "Universitet sayti ochildi, lekin jadval HTML tuzilishi "
                 "kutilgan formatda emas. Telegram ID: %s",
                 user_id
             )
@@ -964,14 +962,13 @@ async def receive_password_handler(
             await state.clear()
 
             await status_message.edit_text(
-                "⚠️ Portalga kirish amalga oshdi, lekin dars "
-                "jadvalini o'qib bo'lmadi. Portal sahifasining "
+                "⚠️ Universitet saytiga ulanish amalga oshdi, lekin dars "
+                "jadvalini o'qib bo'lmadi. Universitet saytining "
                 "tuzilishi o'zgargan bo'lishi mumkin. "
                 "Iltimos, administratorga xabar bering."
                 if lang == "uz"
-                else "⚠️ Вход на портал выполнен, но не удалось "
-                     "прочитать расписание. Возможно, структура "
-                     "страницы изменилась. Обратитесь к администратору."
+                else "⚠️ Подключение к сайту университета выполнено, но не удалось прочитать расписание занятий. Возможно, изменилась структура сайта университета. "
+                     "Обратитесь к администратору."
             )
             return
 
@@ -1012,7 +1009,7 @@ async def receive_password_handler(
     except PortalAuthenticationError:
         # Login yoki parol portal tomonidan qabul qilinmadi
         logger.warning(
-            "Portal login ma'lumotlarini qabul qilmadi. "
+            "Universitet sayti login ma'lumotlarini qabul qilmadi. "
             "Telegram ID: %s",
             user_id
         )
@@ -1035,11 +1032,11 @@ async def receive_password_handler(
         )
 
         await status_message.edit_text(
-            "⚠️ Universitet portaliga ulanish yoki ma'lumotlarni "
+            "⚠️ Universitet saytiga ulanish yoki ma'lumotlarni "
             "saqlash vaqtida xatolik yuz berdi. "
             "Iltimos, keyinroq qayta urinib ko‘ring."
             if lang == "uz"
-            else "⚠️ Произошла ошибка при подключении к порталу "
+            else "⚠️ Произошла ошибка при подключении к сайту университета "
                  "или сохранении данных. Попробуйте позже."
         )
 
@@ -1381,14 +1378,14 @@ NAME_FETCH_TIMEOUT = 15  # soniya
 
 
 async def _fetch_name_and_update(user_id, username, password, sent_message=None, lang="uz"):
-    """Portal profilidan ismni fonda olib saqlaydi (muvaffaqiyatsiz bo'lsa — jim)."""
+    """Saytdagi ismni fonda olib saqlaydi (muvaffaqiyatsiz bo'lsa — jim)."""
 
     try:
         name = await asyncio.wait_for(
             portal_http.get_first_name(username, password), NAME_FETCH_TIMEOUT
         )
     except Exception:
-        logger.info("Portal ismini olib bo'lmadi. ID: %s", user_id)
+        logger.info("Saytdagi ismini olib bo'lmadi. ID: %s", user_id)
         return
 
     if not name:
@@ -1584,12 +1581,12 @@ async def stats_command(message: Message):
     await message.answer(
         "📊 <b>Statistika</b>\n\n"
         f"👥 Jami: {sum(by_status.values())}\n"
-        f"✅ Tasdiqlangan: {by_status.get('approved', 0)}\n"
+        f"✅ Tasdiqlanganlar: {by_status.get('approved', 0)}\n"
         f"⏳ Kutilmoqda: {by_status.get('pending', 0)}\n"
-        f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n"
-        f"🚫 Bloklangan: {by_status.get('blocked', 0)}\n\n"
-        f"🔐 Portal ulangan: {stats['connected']}\n"
-        f"🔔 Eslatma yoqilgan: {stats['with_reminders']}"
+        f"❌ Rad etilganlar: {by_status.get('rejected', 0)}\n"
+        f"🚫 Bloklanganlar: {by_status.get('blocked', 0)}\n\n"
+        f"🔐 Saytga ulanganlar: {stats['connected']}\n"
+        f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
     )
 
 
