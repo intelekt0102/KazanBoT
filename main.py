@@ -193,7 +193,7 @@ LANGUAGES = {
         "refresh": "🔄 Jadvalni yangilash",
         "help": "ℹ️ Yordam",
         "change_language": "🌐 Tilni o‘zgartirish",
-        "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
+        "help_text": "Botdan foydalanish uchun avval universitet saytidagi shaxsiy profilingizga kiring. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
         "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
             "🔑 Universitet portalidagi login yoki emailingizni yuboring.\n\n"
@@ -228,7 +228,7 @@ LANGUAGES = {
         "refresh": "🔄 Обновить расписание",
         "help": "ℹ️ Помощь",
         "change_language": "🌐 Изменить язык",
-        "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
+        "help_text": "Для использования бота сначала авторизуйтесь в личном кабинете на сайте университета. После этого вам станет доступно расписание занятий на день или на неделю.",
         "connect": "🔐 Вход/выход",
         "enter_username": (
             "🔑 Отправьте логин или электронную почту "
@@ -388,8 +388,8 @@ async def send_schedule_to_user(
 
         if not credentials:
             await message.answer(
-                "🔐 Avval «Portal hisobini ulash» tugmasi orqali "
-                "universitet hisobingizni ulang."
+                "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali "
+                "universitet saytining shaxsiy profiliga ulaning."
             )
             return
 
@@ -446,10 +446,10 @@ async def send_schedule_to_user(
 
         if stale:
             warning = (
-                "⚠️ Portal vaqtincha ishlamayapti. "
+                "⚠️ Universitet sayti vaqtincha ishlamayapti. "
                 "Oxirgi saqlangan jadval ko‘rsatildi."
                 if lang == "uz"
-                else "⚠️ Портал временно недоступен. "
+                else "⚠️ Сайт университета временно не работает. "
                      "Показано последнее сохранённое расписание."
             )
 
