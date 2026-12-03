@@ -274,6 +274,12 @@ LANGUAGES = {
 for _lang, _texts in EXTRA_TEXTS.items():
     LANGUAGES[_lang].update(_texts)
 
+# Foydalanuvchi hali bazada yo'q (tili noma'lum): ikkala tilda
+START_FIRST_TEXT = (
+    "Iltimos, avval /start buyrug‘ini yuboring.\n"
+    "Пожалуйста, сначала отправьте команду /start."
+)
+
 # Asosiy menyudagi hamma tugma nomlari (ikkala tilda)
 MENU_BUTTON_KEYS = (
     "today", "tomorrow", "weekly", "refresh",
@@ -404,10 +410,7 @@ async def send_schedule_to_user(
         credentials = await database.get_student_credentials(telegram_id)
 
         if not credentials:
-            await message.answer(
-                "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali "
-                "universitet hisobingizni ulang."
-            )
+            await message.answer(texts["connect_first"])
             return
 
         loading_text = (
@@ -606,7 +609,7 @@ async def language_handler(message: Message):
     status = await database.get_user(user_id)
 
     if not status:
-        await message.answer("Iltimos, avval /start buyrug‘ini yuboring.")
+        await message.answer(START_FIRST_TEXT)
         return
 
     await message.answer(LANGUAGES[lang]["language_selected"])
@@ -745,9 +748,7 @@ async def start_connect_handler(
         user = await database.get_user(user_id)
 
         if not user or user["status"] != "approved":
-            await message.answer(
-                "Avval administrator tasdig'idan o'tishingiz kerak."
-            )
+            await message.answer(LANGUAGES[lang]["need_admin_approval"])
             return
 
     # Allaqachon ulangan bo'lsa — kirish emas, holat va "chiqish" tugmasi ko'rsatiladi
@@ -860,20 +861,13 @@ async def receive_username_handler(
     if not username or len(username) > 255:
         await delete_sensitive_message(message)
 
-        await message.answer(
-            "Login noto'g'ri yoki juda uzun. "
-            "Iltimos, qayta yuboring."
-        )
+        await message.answer(LANGUAGES[lang]["bad_login"])
         return
 
     deleted = await delete_sensitive_message(message)
 
     if not deleted:
-        await message.answer(
-            "Xavfsizlik sababli xabaringizni avtomatik "
-            "o'chira olmadim. Iltimos, yuborgan login xabaringizni "
-            "qo'lda o'chiring, keyin qayta urinib ko'ring."
-        )
+        await message.answer(LANGUAGES[lang]["cannot_delete_login"])
         await state.clear()
         return
 
@@ -917,21 +911,14 @@ async def receive_password_handler(
     if not password or len(password) > 1024:
         await delete_sensitive_message(message)
 
-        await message.answer(
-            "Parol noto'g'ri yoki juda uzun. "
-            "Iltimos, qayta yuboring."
-        )
+        await message.answer(LANGUAGES[lang]["bad_password"])
         return
 
     # Foydalanuvchi yuborgan parol xabarini o'chiramiz
     deleted = await delete_sensitive_message(message)
 
     if not deleted:
-        await message.answer(
-            "Xavfsizlik sababli parol xabaringizni "
-            "avtomatik o'chira olmadim. Iltimos, uni "
-            "qo'lda o'chiring va jarayonni qayta boshlang."
-        )
+        await message.answer(LANGUAGES[lang]["cannot_delete_password"])
         await state.clear()
         return
 
@@ -1088,7 +1075,7 @@ async def get_approved_lang(message: Message):
     user = await database.get_user(user_id)
 
     if not user:
-        await message.answer("Iltimos, avval /start buyrug‘ini yuboring.")
+        await message.answer(START_FIRST_TEXT)
         return None
 
     if user["status"] != "approved":

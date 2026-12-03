@@ -7,6 +7,17 @@ EXTRA_TEXTS = {
         "loading": "⏳ Yuklanmoqda...",
         "connect_first": "🔐 Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
+        "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
+        "bad_login": "Login noto‘g‘ri yoki juda uzun. Iltimos, qayta yuboring.",
+        "cannot_delete_login": (
+            "Xavfsizlik sababli xabaringizni avtomatik o‘chira olmadim. Iltimos, yuborgan "
+            "login xabaringizni qo‘lda o‘chiring, keyin qayta urinib ko‘ring."
+        ),
+        "bad_password": "Parol noto‘g‘ri yoki juda uzun. Iltimos, qayta yuboring.",
+        "cannot_delete_password": (
+            "Xavfsizlik sababli parol xabaringizni avtomatik o‘chira olmadim. Iltimos, uni "
+            "qo‘lda o‘chiring va jarayonni qayta boshlang."
+        ),
         "today_title": "📅 <b>Bugungi darslar</b> ({date})",
         "tomorrow_title": "⏭ <b>Ertangi darslar</b> ({date})",
         "no_tomorrow_lessons": "📭 Ertaga dars yo‘q.",
@@ -84,6 +95,17 @@ EXTRA_TEXTS = {
         "loading": "⏳ Загрузка...",
         "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
+        "need_admin_approval": "Сначала необходимо дождаться одобрения администратора.",
+        "bad_login": "Логин неверный или слишком длинный. Пожалуйста, отправьте ещё раз.",
+        "cannot_delete_login": (
+            "Из соображений безопасности я не смог автоматически удалить ваше сообщение. "
+            "Пожалуйста, удалите сообщение с логином вручную и попробуйте снова."
+        ),
+        "bad_password": "Пароль неверный или слишком длинный. Пожалуйста, отправьте ещё раз.",
+        "cannot_delete_password": (
+            "Из соображений безопасности я не смог автоматически удалить сообщение с паролем. "
+            "Пожалуйста, удалите его вручную и начните процесс заново."
+        ),
         "today_title": "📅 <b>Занятия на сегодня</b> ({date})",
         "tomorrow_title": "⏭ <b>Занятия на завтра</b> ({date})",
         "no_tomorrow_lessons": "📭 Завтра занятий нет.",
