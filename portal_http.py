@@ -10,7 +10,6 @@ Bu yo'l muvaffaqiyatsiz bo'lsa, portal.py avtomatik ravishda Playwright'ga o'tad
 """
 
 import os
-import json
 import asyncio
 import logging
 import urllib.error
@@ -157,40 +156,6 @@ def get_schedule_html_sync(username, password, lang="uz", week=0):
     return _login_sync(_new_opener(), username, password, lang, week)
 
 
-def visit_online_lesson_sync(username, password, lesson_id, lang="uz"):
-    """
-    Portaldagi "Darsga kirish" tugmasi avval shu so'rovni yuboradi (davomat belgilanadi),
-    keyin Meet'ga o'tkazadi. Qaytaradi: (ok, xato_matni).
-    """
-
-    opener = _new_opener()
-    _login_sync(opener, username, password, lang)
-
-    body = urllib.parse.urlencode({"lesson_id": lesson_id}).encode("utf-8")
-
-    try:
-        raw = _open(
-            opener,
-            f"{BASE_URL}/api/visitOnlineLesson",
-            data=body,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "X-Requested-With": "XMLHttpRequest",
-                "Referer": schedule_url(lang),
-                "Accept": "application/json, text/javascript, */*; q=0.01",
-            },
-        )
-        data = json.loads(raw)
-
-    except (urllib.error.URLError, OSError, ValueError) as error:
-        raise HttpLoginFailed(f"Davomat so'rovi xatosi: {error}") from error
-
-    if data.get("ok"):
-        return True, None
-
-    return False, str(data.get("error") or "Noma'lum xato")
-
-
 def parse_first_name(profile_html):
     """Profil sahifasidagi <input id="first_name" value="..."> dan ismni oladi."""
 
@@ -227,8 +192,3 @@ async def get_schedule_html(username, password, lang="uz", week=0):
         get_schedule_html_sync, username, password, lang, week
     )
 
-
-async def visit_online_lesson(username, password, lesson_id, lang="uz"):
-    return await asyncio.to_thread(
-        visit_online_lesson_sync, username, password, lesson_id, lang
-    )

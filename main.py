@@ -23,7 +23,6 @@ from schedule import (
 )
 from service import (
     get_student_schedule_data,
-    load_cached_schedule,
     fetch_schedule_for_week,
 )
 import portal_http
@@ -457,7 +456,7 @@ async def send_schedule_to_user(
             )
             chunks[0] = f"{title}\n\n{chunks[0]}"
 
-        keyboard = join_keyboard(schedule, lang)
+        keyboard = site_keyboard(schedule, lang)
 
         for index, chunk in enumerate(chunks):
             await message.answer(
@@ -1279,53 +1278,25 @@ async def send_tomorrow_lessons(message: Message, lang: str):
     )
 
 
-def join_keyboard(days, lang):
+def site_keyboard(days, lang):
     """
-    «Darsga kirish» tugmalari. Meet havolasi matnda KO'RSATILMAYDI: u faqat tugma bosilib,
-    davomat belgilangandan keyin beriladi (davomatsiz darsga kirish taqiqlangan).
+    Davomatsiz rejim: jadval ostida FAQAT saytdagi jadval tugmalari (dars havolasi yo'q).
+    Har bir universitet uchun o'z saytining jadval sahifasi — jadvalda darsi bor saytlar uchun.
     """
 
-    rows = []
     moodle_urls = []
     has_kiu_lessons = False
 
     for day in days or []:
         for lesson in day.get("lessons", []):
-            if lesson.get("source") != "moodle":
-                has_kiu_lessons = True
-
             if lesson.get("source") == "moodle":
-                # do-kazankiu.ru: davomat saytda — tugma saytdagi jadval sahifasini ochadi
                 url = lesson.get("portal_url")
-
-                # Birinchi saytdagidek: «🎥 vaqt · fan» tugmasi (havola matnda ko'rsatilmaydi)
-                if lesson.get("meet_link") and lesson.get("lesson_id") and lesson.get("status") != "past":
-                    title = str(lesson.get("title") or "")[:28]
-                    rows.append([InlineKeyboardButton(
-                        text=f"🎥 {lesson.get('time', '')} · {title}".strip(),
-                        callback_data=f"join2:{lesson['lesson_id']}",
-                    )])
 
                 if url and url not in moodle_urls:
                     moodle_urls.append(url)
+            else:
+                has_kiu_lessons = True
 
-                continue
-
-            visit_id = lesson.get("visit_id") or lesson.get("lesson_id")
-
-            if not (lesson.get("meet_link") and visit_id):
-                continue
-
-            title = str(lesson.get("title") or "")[:28]
-
-            rows.append([
-                InlineKeyboardButton(
-                    text=f"🎥 {lesson.get('time', '')} · {title}".strip(),
-                    callback_data=f"join:{visit_id}"
-                )
-            ])
-
-    # Har bir universitet uchun o'z saytidagi jadval tugmasi (darsi bor saytlar uchun)
     site_buttons = []
 
     if has_kiu_lessons:
@@ -1334,10 +1305,12 @@ def join_keyboard(days, lang):
     site_buttons.extend((UNI2_LABEL, url) for url in moodle_urls)
 
     both = len({label for label, _ in site_buttons}) > 1
+    text = LANGUAGES[lang]["btn_portal"]
 
-    for label, url in site_buttons:
-        text = LANGUAGES[lang]["btn_portal"]
-        rows.append([InlineKeyboardButton(text=f"{text} ({label})" if both else text, url=url)])
+    rows = [
+        [InlineKeyboardButton(text=f"{text} ({label})" if both else text, url=url)]
+        for label, url in site_buttons
+    ]
 
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
@@ -1765,144 +1738,18 @@ async def account_callback(callback: CallbackQuery, state: FSMContext = None):
     await safe_answer(callback)
 
 
-# ---------- Darsga kirish (davomat belgilash) ----------
+# ---------- Eski «Darsga kirish» tugmalari (davomatsiz rejimgacha yuborilgan xabarlarda) ----------
 
-@dp.callback_query(F.data.startswith("join:"))
-async def join_callback(callback: CallbackQuery):
-    """
-    Portaldagi "Darsga kirish" tugmasi avval /api/visitOnlineLesson ni chaqiradi
-    (davomat), keyin Meet'ga o'tkazadi. Bot ham FAQAT foydalanuvchi tugmani bosganda
-    xuddi shuni qiladi.
-    """
+@dp.callback_query(F.data.startswith("join:") | F.data.startswith("join2:"))
+async def old_join_callback(callback: CallbackQuery):
+    """Davomat va dars havolalari olib tashlangan: eski tugma bosilsa — tushuntirish."""
 
-    user_id = callback.from_user.id
-
-    if user_id != OWNER_ID and not await database.is_approved(user_id):
-        await safe_answer(callback)
-        return
-
-    lang = await database.get_user_language(user_id)
+    lang = await database.get_user_language(callback.from_user.id)
 
     if lang not in LANGUAGES:
         lang = "uz"
 
-    texts = LANGUAGES[lang]
-
-    visit_id = callback.data.split(":", 1)[1]
-
-    # Darsni callback'dan emas, foydalanuvchining O'Z jadvalidan topamiz
-    cached = await load_cached_schedule(user_id)
-
-    lesson = None
-
-    for day in (cached["data"] if cached else []):
-        for item in day.get("lessons", []):
-            if (
-                item.get("source") != "moodle"
-                and str(item.get("visit_id") or item.get("lesson_id")) == visit_id
-                and item.get("meet_link")
-            ):
-                lesson = item
-
-    credentials = await database.get_student_credentials(user_id)
-
-    if not lesson or not credentials:
-        await safe_answer(callback, texts["join_not_found"], show_alert=True)
-        return
-
-    await safe_answer(callback, texts["join_marking"])
-
-    ok, error = False, None
-
-    try:
-        ok, error = await portal_http.visit_online_lesson(
-            credentials["username"], credentials["password"], visit_id, lang
-        )
-    except Exception:
-        logger.exception("Davomatni belgilashda xatolik. ID: %s", user_id)
-
-    if ok:
-        text = texts["join_ok"]
-    else:
-        text = texts["join_failed"].format(
-            err=f" ({escape(error)})" if error else ""
-        )
-
-    rows = []
-
-    # Meet havolasi FAQAT davomat muvaffaqiyatli belgilangandan keyin beriladi
-    if ok:
-        rows.append([
-            InlineKeyboardButton(text=texts["btn_open_meet"], url=lesson["meet_link"])
-        ])
-
-    rows.append([
-        InlineKeyboardButton(text=texts["btn_portal"], url=get_schedule_url(lang))
-    ])
-
-    await callback.message.answer(
-        text,
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
-    )
-
-
-@dp.callback_query(F.data.startswith("join2:"))
-async def join_moodle_callback(callback: CallbackQuery):
-    """
-    do-kazankiu.ru darsiga kirish. Dars callback'dagi ma'lumotdan emas, talabaning O'Z
-    saqlangan kalendaridan topiladi (boshqa birovning darsini ochib bo'lmaydi).
-    """
-
-    user_id = callback.from_user.id
-
-    if user_id != OWNER_ID and not await database.is_approved(user_id):
-        await safe_answer(callback)
-        return
-
-    lang = await database.get_user_language(user_id)
-
-    if lang not in LANGUAGES:
-        lang = "uz"
-
-    texts = LANGUAGES[lang]
-
-    lesson_id = callback.data.split(":", 1)[1]
-
-    account = await database.get_moodle_account(user_id)
-    cached = await database.get_moodle_events(user_id) if account else None
-
-    event = moodle_portal.find_event(
-        moodle_portal.deserialize_events(cached["events"]) if cached else [], lesson_id
-    )
-
-    if not event or not event.get("meet_link"):
-        await safe_answer(callback, texts["join_not_found"], show_alert=True)
-        return
-
-    if event["end"] <= datetime.now(TZ):
-        await safe_answer(callback, texts["join2_past"], show_alert=True)
-        return
-
-    await safe_answer(callback)
-
-    start, end = event["start"].astimezone(TZ), event["end"].astimezone(TZ)
-
-    rows = [
-        [InlineKeyboardButton(text=texts["btn_open_lesson"], url=event["meet_link"])],
-        [InlineKeyboardButton(
-            text=texts["btn_portal"],
-            url=account.get("schedule_url") or f"{moodle_portal.BASE_URL}/my/",
-        )],
-    ]
-
-    await callback.message.answer(
-        texts["join2_ok"].format(
-            title=escape(str(event.get("title") or "")),
-            time=f"{start:%H:%M}–{end:%H:%M}",
-        ),
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
-        disable_web_page_preview=True,
-    )
+    await safe_answer(callback, LANGUAGES[lang]["join_removed"], show_alert=True)
 
 
 # ---------- Administrator buyruqlari ----------

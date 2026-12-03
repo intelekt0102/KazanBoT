@@ -1,7 +1,6 @@
 import re
 from datetime import datetime, timedelta, time as dtime
 from html import escape
-from urllib.parse import urlparse, urljoin
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
@@ -49,7 +48,6 @@ LABELS = {
         "live": "🟢 Dars davom etmoqda",
         "past": "✓ Dars o'tib ketgan",
         "upcoming": "⏳ <i>Rejalashtirilgan</i>",
-        "join": "Darsga qo'shilish",
         "unknown": "Noma'lum dars",
         "empty": "📭 Hozircha darslar topilmadi.",
         "hours": "soat",
@@ -61,7 +59,6 @@ LABELS = {
         "live": "🟢 Занятие идёт",
         "past": "✓ Урок прошел",
         "upcoming": "⏳ <i>Запланирован</i>",
-        "join": "Присоединиться к занятию",
         "unknown": "Неизвестное занятие",
         "empty": "📭 На данный момент занятия не найдены.",
         "hours": "ч",
@@ -73,31 +70,6 @@ LABELS = {
 # ==========================================
 # 1. YORDAMCHI FUNKSIYALAR
 # ==========================================
-
-def clean_link(raw):
-    """Havolani tekshiradi. Faqat http/https qabul qilinadi."""
-
-    if not raw:
-        return None
-
-    raw = str(raw).strip()
-
-    if not raw or raw.startswith("#") or raw.lower().startswith("javascript:"):
-        return None
-
-    if raw.startswith("//"):
-        raw = "https:" + raw
-
-    elif not urlparse(raw).scheme:
-        raw = urljoin(BASE_URL, raw)
-
-    parsed = urlparse(raw)
-
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
-        return None
-
-    return raw
-
 
 def day_index(day_name):
     """'Seshanba bugun' -> 1. Topilmasa None."""
@@ -216,25 +188,11 @@ def parse_schedule(page_html):
 
                 return ""
 
-            # Haqiqiy Meet havolasi data-href ichida turadi.
-            # href esa "javascript:void(0)" bo'ladi — uni olmaymiz.
-            meet_link = None
-            visit_id = None
-
-            join_element = lesson_element.select_one(".ws-badge-join")
-
-            if join_element:
-                meet_link = (
-                    clean_link(join_element.get("data-href"))
-                    or clean_link(join_element.get("href"))
-                )
-                visit_id = join_element.get("data-visit-online-lesson")
-
+            # Davomatsiz rejim: dars havolasi (Meet) va davomat raqami umuman o'qilmaydi.
             lesson_id = (
                 lesson_element.get("data-lesson-id")
                 or lesson_element.get("data-id")
                 or lesson_element.get("id")
-                or visit_id
             )
 
             classes = lesson_element.get("class", [])
@@ -251,9 +209,7 @@ def parse_schedule(page_html):
                 "title": get_text(".ws-title"),
                 "course": get_text(".ws-course"),
                 "teacher": get_text(".ws-teacher"),
-                "meet_link": meet_link,
                 "lesson_id": lesson_id,
-                "visit_id": visit_id,
                 "status": status
             })
 
@@ -354,7 +310,7 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
 # 4. TELEGRAM UCHUN FORMATLASH
 # ==========================================
 
-def format_lesson(lesson, lang="uz", show_status=False, with_link=False):
+def format_lesson(lesson, lang="uz", show_status=False):
 
     labels = LABELS.get(lang, LABELS["uz"])
 
@@ -385,12 +341,6 @@ def format_lesson(lesson, lang="uz", show_status=False, with_link=False):
 
         if status in ("live", "past", "upcoming"):
             lines.append(labels[status])
-
-    meet_link = lesson.get("meet_link")
-
-    if with_link and meet_link:
-        safe_url = escape(str(meet_link), quote=True)
-        lines.append(f'🔗 <a href="{safe_url}">{labels["join"]}</a>')
 
     return "\n".join(lines)
 

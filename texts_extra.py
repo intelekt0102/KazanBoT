@@ -22,7 +22,6 @@ EXTRA_TEXTS = {
         "today_title": "📅 <b>Bugungi darslar</b> ({date})",
         "tomorrow_title": "⏭ <b>Ertangi darslar</b> ({date})",
         "no_tomorrow_lessons": "📭 Ertaga dars yo‘q.",
-        "join_via_site": "ℹ️ Davomatdan o‘tish va darsga kirish uchun saytga kiring.",
         "settings_title": "⚙️ <b>Sozlamalar</b>",
         "settings_text": (
             "⚙️ <b>Sozlamalar</b>\n\n"
@@ -44,9 +43,7 @@ EXTRA_TEXTS = {
         "deleted": "✅ Ma’lumotlaringiz o‘chirildi. Qayta kirish uchun «🔐 Tizimga kirish/chiqish» tugmasini bosing.",
         "remind_in": "⏰ <b>Dars {n} daqiqadan keyin boshlanadi!</b>",
         "remind_started": "🔔 <b>Dars boshlandi!</b>",
-        "btn_meet": "🎥 Darsga kirish",
         "btn_portal": "🌐 Saytdagi jadval",
-        "no_link_hint": "ℹ️ Dars havolasi saytda hali ko‘rinmayapti. Pastdagi tugma orqali saytga kiring.",
         "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
         "generic_error": "⚠️ Xatolik yuz berdi. Iltimos, birozdan keyin qayta urinib ko‘ring.",
         "greeting_unknown": "👋 Assalomu alaykum, {name}!\n\nBotga xush kelibsiz! Quyidagi tugmalardan birini tanlang:",
@@ -61,18 +58,6 @@ EXTRA_TEXTS = {
             "✅ Tizimdan chiqdingiz. Qayta kirish uchun "
             "«🔐 Tizimga kirish/chiqish» tugmasini bosing."
         ),
-        "join_not_found": "Bu dars jadvalingizda topilmadi. /today orqali jadvalni yangilang.",
-        "join_marking": "⏳ Davomat belgilanmoqda...",
-        "join_ok": "✅ Davomat belgilandi. Darsga kirish uchun tugmani bosing:",
-        "join_failed": (
-            "⚠️ Davomatni avtomatik belgilab bo‘lmadi{err}.\n\n"
-            "Davomatsiz darsga kirish mumkin emas. Davomatdan o‘tish va darsga kirish uchun "
-            "brauzer orqali saytga kiring."
-        ),
-        "btn_open_meet": "🎥 Meet'ni ochish",
-        "btn_open_lesson": "🎥 Darsga kirish",
-        "join2_ok": "🎥 <b>{title}</b>\n🕒 {time}\n\nDarsga kirish uchun tugmani bosing:",
-        "join2_past": "Bu dars allaqachon tugagan.",
         "auth_failed": (
             "⚠️ Universitet sayti login yoki parolingizni qabul qilmadi, "
             "shuning uchun eslatmalar to‘xtadi.\n\n"
@@ -118,6 +103,7 @@ EXTRA_TEXTS = {
             "darslar yangilanmayapti (do-kazankiu.ru darslari ishlashda davom etadi).\n\n"
             "«🔐 Tizimga kirish/chiqish» orqali uz.do-kazankiu.ru dan chiqib, qayta kiring."
         ),
+        "join_removed": "Bu tugma endi ishlamaydi: bot dars havolasini bermaydi. Darsga universitet saytidagi jadval orqali kiring.",
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
             "Ikki universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
@@ -156,7 +142,6 @@ EXTRA_TEXTS = {
         "today_title": "📅 <b>Занятия на сегодня</b> ({date})",
         "tomorrow_title": "⏭ <b>Занятия на завтра</b> ({date})",
         "no_tomorrow_lessons": "📭 Завтра занятий нет.",
-        "join_via_site": "ℹ️ Чтобы отметить посещение и войти на занятие, зайдите на сайт.",
         "settings_title": "⚙️ <b>Настройки</b>",
         "settings_text": (
             "⚙️ <b>Настройки</b>\n\n"
@@ -178,9 +163,7 @@ EXTRA_TEXTS = {
         "deleted": "✅ Ваши данные удалены. Чтобы войти снова, нажмите «🔐 Вход/выход».",
         "remind_in": "⏰ <b>Занятие начнётся через {n} мин.!</b>",
         "remind_started": "🔔 <b>Занятие началось!</b>",
-        "btn_meet": "🎥 Войти на занятие",
         "btn_portal": "🌐 Расписание на сайте",
-        "no_link_hint": "ℹ️ Ссылка на занятие пока не появилась на сайте. Зайдите на сайт кнопкой ниже.",
         "digest_title": "🌅 <b>Доброе утро! Ваши занятия на сегодня:</b>",
         "generic_error": "⚠️ Произошла ошибка. Пожалуйста, попробуйте ещё раз немного позже.",
         "greeting_unknown": "👋 Здравствуйте, {name}!\n\nДобро пожаловать в бот! Выберите одну из кнопок ниже:",
@@ -195,18 +178,6 @@ EXTRA_TEXTS = {
             "✅ Вы вышли из системы. Чтобы войти снова, нажмите "
             "«🔐 Вход/выход»."
         ),
-        "join_not_found": "Это занятие не найдено в вашем расписании. Обновите расписание через /today.",
-        "join_marking": "⏳ Отмечаю посещение...",
-        "join_ok": "✅ Посещение отмечено. Нажмите кнопку, чтобы войти на занятие:",
-        "join_failed": (
-            "⚠️ Не удалось автоматически отметить посещение{err}.\n\n"
-            "Вход на занятие без отметки посещения запрещён. Чтобы отметить посещение "
-            "и войти на занятие, зайдите на сайт через браузер."
-        ),
-        "btn_open_meet": "🎥 Открыть Meet",
-        "btn_open_lesson": "🎥 Войти на занятие",
-        "join2_ok": "🎥 <b>{title}</b>\n🕒 {time}\n\nНажмите кнопку, чтобы войти на занятие:",
-        "join2_past": "Это занятие уже закончилось.",
         "auth_failed": (
             "⚠️ Портал не принял ваш логин или пароль, поэтому напоминания остановлены.\n\n"
             "Нажмите «🔐 Вход/выход», выйдите из системы и войдите заново."
@@ -251,6 +222,7 @@ EXTRA_TEXTS = {
             "не обновляются (занятия do-kazankiu.ru продолжают работать).\n\n"
             "Через «🔐 Вход/выход» выйдите с uz.do-kazankiu.ru и войдите снова."
         ),
+        "join_removed": "Эта кнопка больше не работает: бот не выдаёт ссылки на занятия. Заходите на занятие через расписание на сайте университета.",
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
             "Читает ваше расписание на сайтах двух университетов и присылает напоминание "

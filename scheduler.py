@@ -39,7 +39,6 @@ ACTIVE_FROM_HOUR = 5               # shundan oldin (Toshkent vaqti) portalga mur
 DIGEST_FROM_HOUR = 7               # ertalabki jadval yuboriladigan soat
 DIGEST_UNTIL_HOUR = 13             # bundan keyin ertalabki xabar yuborilmaydi
 DAILY_REFRESH_MINUTES = 360        # jadval kamida har 6 soatda yangilanadi
-PRE_LESSON_REFRESH_MINUTES = 4     # dars yaqinlashganda jadval shu yoshdan eski bo'lmasin (havola paydo bo'ladi)
 DIGEST_REFRESH_MINUTES = 60
 FAILURE_BACKOFF = timedelta(minutes=10)
 AUTH_BACKOFF = timedelta(hours=6)
@@ -149,44 +148,13 @@ async def _send(bot, telegram_id, text, keyboard=None):
 
 
 def _lesson_keyboard(lesson, lang):
-    texts = _texts(lang)
-    rows = []
+    """Davomatsiz rejim: faqat darsning o'z saytidagi jadval tugmasi (dars havolasi yo'q)."""
 
-    if _is_moodle(lesson):
-        # do-kazankiu.ru: birinchi saytdagidek «Darsga kirish» tugmasi. Havola matnda yo'q —
-        # tugma bosilganda bot darsni talabaning o'z jadvalidan topib, xona tugmasini beradi.
-        if lesson.get("meet_link") and lesson.get("lesson_id"):
-            rows.append([
-                InlineKeyboardButton(
-                    text=texts["btn_meet"], callback_data=f"join2:{lesson['lesson_id']}"
-                )
-            ])
-
-        rows.append([
-            InlineKeyboardButton(text=texts["btn_portal"], url=portal_url_for(lesson, lang))
-        ])
-
-        return InlineKeyboardMarkup(inline_keyboard=rows)
-
-    visit_id = lesson.get("visit_id") or lesson.get("lesson_id")
-
-    if lesson.get("meet_link") and visit_id:
-        # Portaldagi tugma avval davomatni belgilaydi, keyin Meet'ga o'tkazadi.
-        # Bot ham xuddi shunday qiladi: foydalanuvchi tugmani bosganda (avtomatik emas!).
-        rows.append([
-            InlineKeyboardButton(
-                text=texts["btn_meet"], callback_data=f"join:{visit_id}"
-            )
-        ])
-
-    # Davomatsiz darsga kirish taqiqlangan: davomat belgilanmaguncha
-    # to'g'ridan-to'g'ri Meet havolasi HECH QACHON berilmaydi.
-
-    rows.append([
-        InlineKeyboardButton(text=texts["btn_portal"], url=get_schedule_url(lang))
-    ])
-
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text=_texts(lang)["btn_portal"], url=portal_url_for(lesson, lang)
+        )
+    ]])
 
 
 async def send_reminder(bot, telegram_id, lang, item):
@@ -198,17 +166,7 @@ async def send_reminder(bot, telegram_id, lang, item):
     else:
         head = texts["remind_started"]
 
-    body = format_lesson(lesson, lang, with_link=False)
-
-    if _is_moodle(lesson):
-        if not lesson.get("meet_link"):
-            body += "\n\n" + texts["join_via_site"]
-
-    elif not lesson.get("meet_link"):
-        body += "\n\n" + texts["no_link_hint"]
-
-    elif not (lesson.get("visit_id") or lesson.get("lesson_id")):
-        body += "\n\n" + texts["join_via_site"]
+    body = format_lesson(lesson, lang)
 
     await _send(
         bot,
@@ -231,7 +189,7 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
         return False
 
     body = "\n\n".join(
-        format_lesson(lesson, lang, with_link=False) for lesson in lessons
+        format_lesson(lesson, lang) for lesson in lessons
     )
 
     # Har bir universitet uchun o'z saytidagi jadval tugmasi
@@ -261,19 +219,10 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
     return True
 
 
-async def send_due_reminders(
-    bot, telegram_id, lang, schedule, now, remind_minutes, only_with_link=False
-):
+async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minutes):
     """Vaqti kelgan eslatmalarni yuboradi. Takror yuborilmaydi (xotira + baza belgisi)."""
 
     for item in lessons_due(schedule, now, remind_minutes):
-        if (
-            only_with_link
-            and not item["lesson"].get("meet_link")
-            and not _is_moodle(item["lesson"])
-        ):
-            continue
-
         marker = (telegram_id, item["key"])
 
         if marker in _done:
@@ -324,40 +273,18 @@ async def process_user(bot, target, now):
 
     cached = await load_cached_schedule(telegram_id, lang)
 
-    # 0. Havolasi keshda bor darslarning eslatmasi DARHOL yuboriladi:
-    #    portal sekin yoki navbat uzun bo'lsa ham eslatma kechikmaydi.
-    #    (Ikkinchi universitet darslarining havolasi saytdan kutilmaydi — ular ham darhol.)
+    # 0. Keshdagi jadval bo'yicha eslatmalar DARHOL yuboriladi:
+    #    sayt sekin yoki ishlamasa ham eslatma kechikmaydi (dars havolasi kutilmaydi).
     if wants_reminders and cached and cached["same_week"] and _lang_ok(cached, lang):
         await send_due_reminders(
-            bot, telegram_id, lang, cached["data"], now,
-            target["remind_minutes"], only_with_link=True
+            bot, telegram_id, lang, cached["data"], now, target["remind_minutes"]
         )
-
-    # Qaysi darslar uchun eslatma hali yuborilmagan?
-    pending = []
-
-    if wants_reminders and cached and cached["same_week"]:
-        pending = [
-            item for item in lessons_due(
-                cached["data"], now, target["remind_minutes"]
-            )
-            if (telegram_id, item["key"]) not in _done
-        ]
 
     # Jadval qanchalik yangi bo'lishi kerak
     max_age = DAILY_REFRESH_MINUTES
 
     if digest_pending:
         max_age = min(max_age, DIGEST_REFRESH_MINUTES)
-
-    # Dars oldidan portalga FAQAT havola hali ko'rinmagan bo'lsa boramiz.
-    # Havola keshda bo'lsa, ko'p foydalanuvchi bir vaqtda darsga kirganda
-    # ham portalga ortiqcha yuk tushmaydi.
-    if any(
-        not item["lesson"].get("meet_link") and not _is_moodle(item["lesson"])
-        for item in pending
-    ):
-        max_age = min(max_age, PRE_LESSON_REFRESH_MINUTES)
 
     try:
         schedule = await refresh_if_needed(telegram_id, lang, now, max_age)

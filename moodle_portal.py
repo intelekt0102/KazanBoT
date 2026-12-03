@@ -51,8 +51,6 @@ SCHEDULE_LINK_RE = re.compile(r"Расписани|jadval|schedule", re.IGNORECA
 CALENDAR_URL_RE = re.compile(
     r"https?://(?:www\.)?calendar\.google\.com/calendar/[^\s\"'<>]*", re.IGNORECASE
 )
-MEET_RE = re.compile(r"https?://meet\.google\.com/[a-z0-9\-]+", re.IGNORECASE)
-ANY_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
 # ==========================================
@@ -714,27 +712,6 @@ def split_title_teacher(summary, description=""):
     return summary, ""
 
 
-def _find_link(event):
-    conference = _text(event, "X-GOOGLE-CONFERENCE")
-
-    if conference.startswith("http"):
-        return conference
-
-    for name in ("DESCRIPTION", "LOCATION", "URL"):
-        match = MEET_RE.search(_text(event, name))
-
-        if match:
-            return match.group(0)
-
-    for name in ("LOCATION", "URL", "DESCRIPTION"):
-        match = ANY_URL_RE.search(_text(event, name))
-
-        if match:
-            return match.group(0).rstrip(").,;")
-
-    return None
-
-
 # ---------- Takrorlanuvchi darslarni yoyish ----------
 
 def parse_ics(text, window_start, window_end):
@@ -742,7 +719,8 @@ def parse_ics(text, window_start, window_end):
     .ics matnidan [window_start, window_end) oralig'idagi darslar.
     Takrorlanuvchi (RRULE), bekor qilingan (EXDATE / STATUS:CANCELLED) va
     ko'chirilgan (RECURRENCE-ID) darslar hisobga olinadi. Kun bo'yi (bayram) yozuvlari tashlanadi.
-    Qaytaradi: [{"uid", "start", "end", "title", "teacher", "meet_link"}] (start/end — TZ bo'yicha).
+    Qaytaradi: [{"uid", "start", "end", "title", "teacher"}] (start/end — TZ bo'yicha).
+    Davomatsiz rejim: dars havolalari (Meet, Kontur Talk) o'qilmaydi va saqlanmaydi.
     """
 
     raw_events, calendar_tz_name = _read_events(text)
@@ -786,7 +764,6 @@ def parse_ics(text, window_start, window_end):
             "end": end.astimezone(TZ),
             "title": title,
             "teacher": teacher,
-            "meet_link": _find_link(event),
         })
 
     def times(event):
@@ -913,6 +890,7 @@ def deserialize_events(data):
 
     for event in data or []:
         try:
+            event = {key: value for key, value in event.items() if key != "meet_link"}
             result.append({
                 **event,
                 "start": datetime.fromisoformat(event["start"]).astimezone(TZ),
@@ -930,21 +908,11 @@ def _lesson_id(event):
     return "m:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
 
 
-def find_event(events, lesson_id):
-    """lesson_id ("m:...") bo'yicha darsni topadi (keshdagi barcha darslar ichidan)."""
-
-    for event in events or []:
-        if _lesson_id(event) == lesson_id:
-            return event
-
-    return None
-
-
 def build_week(events, now=None, week=0, lang="uz", portal_url=None):
     """
     Darslarni bot jadvali formatiga o'giradi (birinchi sayt bilan bir xil tuzilma):
-    [{"day", "is_today", "lessons": [{"time", "title", "course", "teacher", "meet_link",
-    "lesson_id", "visit_id", "status", "source", "portal_url"}]}].
+    [{"day", "is_today", "lessons": [{"time", "title", "course", "teacher",
+    "lesson_id", "status", "source", "portal_url"}]}].
     Faqat darsi bor kunlar qaytariladi.
     """
 
@@ -979,9 +947,7 @@ def build_week(events, now=None, week=0, lang="uz", portal_url=None):
             "title": event.get("title") or "",
             "course": "",
             "teacher": event.get("teacher") or "",
-            "meet_link": event.get("meet_link"),
             "lesson_id": _lesson_id(event),
-            "visit_id": None,
             "status": status,
             "source": "moodle",
             "portal_url": portal_url or f"{BASE_URL}/my/",

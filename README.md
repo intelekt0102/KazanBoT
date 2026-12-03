@@ -5,7 +5,7 @@ eslatma yuboradi:
 
 | | Sayt | Jadval qayerdan olinadi |
 |---|---|---|
-| 1️⃣ | `uz.do-kazankiu.ru` | Portaldagi «Dars jadvali» sahifasi (davomat + Meet tugmasi) |
+| 1️⃣ | `uz.do-kazankiu.ru` | Portaldagi «Dars jadvali» sahifasi |
 | 2️⃣ | `do-kazankiu.ru` (Moodle) | Guruh sahifasidagi Google Calendar (`.ics` lentasi) |
 
 Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darslar bitta jadvalda
@@ -27,16 +27,16 @@ Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darsl
 Ikkala sayt **parallel** so'raladi (`asyncio.gather`): kutish vaqti yig'indi emas, eng sekin saytning
 vaqti. Bittasi xato bersa ham ikkinchisining jadvali ko'rsatiladi.
 
-Ikkinchi saytda dars havolasi (masalan, `https://do-kazankiu.ktalk.ru/...`) kalendardagi dars tavsifida turadi.
-Bot uni birinchi saytdagidek beradi: havola matnda ko'rinmaydi, jadval va eslatma ostida «🎥 Darsga kirish»
-tugmasi bo'ladi (`join2:<dars>`). Bosilganda bot darsni talabaning o'z saqlangan kalendaridan topadi va
-xonani ochadigan tugmani yuboradi. Tugagan darslar uchun tugma chiqmaydi.
+**Davomatsiz rejim.** Bot davomat belgilamaydi va dars havolalarini (Meet, Kontur Talk) bermaydi —
+ular saytdan o'qilmaydi ham, bazada saqlanmaydi ham. Jadval, eslatma va ertalabki xabar ostida faqat
+«🌐 Saytdagi jadval» tugmasi bo'ladi (har bir universitet uchun o'z sayti). Talaba darsga saytning o'zi
+orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tushuntiradi.
 
 ## Imkoniyatlar
 - 📅 Bugungi darslar, ⏭ ertangi darslar, 📚 haftalik jadval (`/today`, `/tomorrow`, `/week`)
-- ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (havola + portal tugmasi)
+- ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (saytdagi jadval tugmasi bilan)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
-- 🎥 Davomatsiz darsga kirish taqiqlangan: Meet havolasi hech qachon matnda ko'rsatilmaydi, faqat «Darsga kirish» tugmasi bosilib davomat belgilangandan keyin beriladi
+- 🚫 Davomat va dars havolalari yo'q: bot faqat jadvalni ko'rsatadi va eslatadi
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
 - 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
