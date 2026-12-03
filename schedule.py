@@ -48,6 +48,14 @@ LABELS = {
         "live": "🟢 Dars davom etmoqda",
         "past": "✓ Dars o'tib ketgan",
         "upcoming": "⏳ <i>Rejalashtirilgan</i>",
+        "st_live": "hozir davom etmoqda",
+        "st_live_overtime": "davom etmoqda · 80 daqiqadan oshdi",
+        "st_live_estimated": "≈ davom etmoqda (sayt javob bermadi)",
+        "st_maybe": "≈ ehtimol davom etmoqda (sayt javob bermadi)",
+        "st_waiting": "vaqti keldi, hali boshlanmagan",
+        "st_in": "{left}dan keyin",
+        "st_planned": "rejalashtirilgan",
+        "st_past": "tugagan",
         "unknown": "Noma'lum dars",
         "empty": "📭 Hozircha darslar topilmadi.",
         "hours": "soat",
@@ -59,6 +67,14 @@ LABELS = {
         "live": "🟢 Занятие идёт",
         "past": "✓ Урок прошел",
         "upcoming": "⏳ <i>Запланирован</i>",
+        "st_live": "идёт сейчас",
+        "st_live_overtime": "идёт · дольше 80 мин",
+        "st_live_estimated": "≈ идёт (сайт не ответил)",
+        "st_maybe": "≈ возможно, ещё идёт (сайт не ответил)",
+        "st_waiting": "время пришло, ещё не началось",
+        "st_in": "через {left}",
+        "st_planned": "запланировано",
+        "st_past": "закончилось",
         "unknown": "Неизвестное занятие",
         "empty": "📭 На данный момент занятия не найдены.",
         "hours": "ч",
@@ -309,19 +325,62 @@ def lesson_bounds(lesson, lesson_date):
     return start, start + timedelta(minutes=LAST_LESSON_MIN_MINUTES), False
 
 
-def current_lessons(schedule, now=None):
+def lesson_state(lesson, now=None):
     """
-    Ayni vaqtda davom etayotgan darslar: [{"lesson", "start", "end", "estimated", "overtime"}].
-    Bir vaqtda bir nechta dars bo'lishi mumkin (darslar ustma-ust tushadi).
+    Bugungi darsning holati (bot hamma joyda shu bitta qoidadan foydalanadi):
+    {"state": "live" | "upcoming" | "waiting" | "past", "start", "end",
+     "estimated", "overtime", "maybe"} yoki None (vaqti noma'lum).
 
     - 2-sayt (Google Calendar): kalendardagi aniq boshlanish-tugash vaqti.
-    - 1-sayt, saytdan YANGI olingan: saytning o'z belgisi hal qiladi — ws-lesson-live va
-      boshlanish vaqti kelgan bo'lsa «davom etmoqda», lekin boshlanganidan ko'pi bilan 2 soat 45 daqiqa
-      (sayt «o'tib ketgan»ni kechikib qo'yadi); sayt hali ochmagan (upcoming) yoki «o'tib ketgan» (past)
-      dars ko'rsatilmaydi. overtime=True — dars 80 daqiqadan oshgan, sayt hali «davom etmoqda» deb ko'rsatmoqda.
-    - 1-sayt, eski keshdan (sayt javob bermagan, lesson["stale"]): belgi eskirgan bo'lishi mumkin —
-      har bir dars boshlanganidan 80 daqiqa ichida «davom etmoqda» deb taxmin qilinadi (estimated=True);
-      80 daqiqadan 2 soat 45 daqiqagacha — «ehtimol davom etmoqda» (maybe=True).
+    - 1-sayt, saytdan yangi: saytning belgisi (ws-lesson-live / past) + vaqt; dars eng ko'pi 2 soat 45 daqiqa.
+      Vaqti kelgan, lekin sayt hali ochmagan dars — "waiting".
+    - 1-sayt, eski keshdan (lesson["stale"]): vaqt bo'yicha; 80 daqiqa ichida "live" (estimated),
+      80 daqiqadan 2:45 gacha "live" (maybe), undan keyin "past".
+    Darslar ustma-ust tushishi mumkin: boshqa darslarga qaralmaydi.
+    """
+
+    now = now or datetime.now(TZ)
+
+    bounds = lesson_bounds(lesson, now.date())
+
+    if bounds is None:
+        return None
+
+    start, end, _ = bounds
+    hard_end = start + timedelta(minutes=MAX_LESSON_MINUTES)
+
+    info = {"start": start, "end": end, "estimated": False, "overtime": False, "maybe": False}
+
+    if lesson.get("source") == "moodle":
+        state = "upcoming" if now < start else "live" if now < end else "past"
+
+    elif lesson.get("status") == "past" or now >= hard_end:
+        state = "past"
+
+    elif now < start:
+        state = "upcoming"
+
+    elif lesson.get("stale"):
+        state = "live"
+        info["estimated"] = True
+        info["maybe"] = now >= end
+
+    elif lesson.get("status") == "live":
+        state = "live"
+        info["overtime"] = now >= end
+
+    else:
+        state = "waiting"
+
+    info["state"] = state
+
+    return info
+
+
+def current_lessons(schedule, now=None):
+    """
+    Ayni vaqtda davom etayotgan darslar: [{"lesson", "start", "end", "estimated", "overtime", "maybe"}].
+    Bir vaqtda bir nechta dars bo'lishi mumkin (darslar ustma-ust tushadi). Qoida — lesson_state().
     """
 
     now = now or datetime.now(TZ)
@@ -334,44 +393,12 @@ def current_lessons(schedule, now=None):
     result = []
 
     for lesson in today[0].get("lessons", []):
-        bounds = lesson_bounds(lesson, now.date())
+        info = lesson_state(lesson, now)
 
-        if bounds is None:
-            continue
-
-        start, end, _ = bounds
-
-        if now < start:
-            continue
-
-        stale = bool(lesson.get("stale"))
-        overtime = maybe = False
-
-        if lesson.get("source") == "moodle":
-            live = now < end
-
-        elif stale:
-            live = (
-                lesson.get("status") != "past"
-                and now < start + timedelta(minutes=MAX_LESSON_MINUTES)
-            )
-            maybe = live and now >= end
-
-        else:
-            live = (
-                lesson.get("status") == "live"
-                and now < start + timedelta(minutes=MAX_LESSON_MINUTES)
-            )
-            overtime = live and now >= end
-
-        if live:
+        if info and info["state"] == "live":
             result.append({
                 "lesson": lesson,
-                "start": start,
-                "end": end,
-                "estimated": stale,
-                "overtime": overtime,
-                "maybe": maybe,
+                **{key: value for key, value in info.items() if key != "state"},
             })
 
     return result
@@ -417,42 +444,83 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
 # 4. TELEGRAM UCHUN FORMATLASH
 # ==========================================
 
-def format_lesson(lesson, lang="uz", show_status=False):
+def _norm(text):
+    return re.sub(r"[\W_]+", "", str(text or "").lower())
+
+
+def _status_line(lesson, info, labels, lang, now):
+    """Birinchi qator: belgi + vaqt + holat. Masalan: «🟢 <b>18:45</b> · <i>hozir davom etmoqda</i>»."""
+
+    time = escape(str(lesson.get("time") or ""))
+    state = info["state"] if info else "upcoming"
+
+    if state == "live":
+        if info["maybe"]:
+            icon, text = "🟡", labels["st_maybe"]
+        elif info["estimated"]:
+            icon, text = "🟢", labels["st_live_estimated"]
+        elif info["overtime"]:
+            icon, text = "🟢", labels["st_live_overtime"]
+        else:
+            icon, text = "🟢", labels["st_live"]
+
+    elif state == "waiting":
+        icon, text = "⏳", labels["st_waiting"]
+
+    elif info:
+        left = (info["start"] - now).total_seconds() / 60
+        icon, text = "⏳", labels["st_in"].format(left=humanize_minutes(left, lang))
+
+    else:
+        icon, text = "⏳", labels["st_planned"]
+
+    return f"{icon} <b>{time}</b> · <i>{text}</i>"
+
+
+def format_lesson(lesson, lang="uz", show_status=False, now=None):
+    """
+    Bitta dars. Tartib: vaqt (holat bilan) → fan nomi → ustoz → kurs (fan nomini takrorlamasa) → sayt.
+    show_status=True (bugungi jadval): birinchi qatorda holat; o'tib ketgan dars — bitta ixcham qator.
+    """
 
     labels = LABELS.get(lang, LABELS["uz"])
 
     time = escape(str(lesson.get("time") or ""))
-    title = escape(str(lesson.get("title") or labels["unknown"]))
-    course = escape(str(lesson.get("course") or ""))
-    teacher = escape(str(lesson.get("teacher") or ""))
+    raw_title = str(lesson.get("title") or labels["unknown"])
+    title = escape(raw_title)
+    course = str(lesson.get("course") or "").strip()
+    teacher = escape(str(lesson.get("teacher") or "").strip())
 
-    lines = []
+    if show_status:
+        now = now or datetime.now(TZ)
+        info = lesson_state(lesson, now)
 
-    if time:
-        lines.append(f"🕒 <b>{time}</b>")
+        # O'tib ketgan dars: bitta qator, ko'zni charchatmasin
+        if info and info["state"] == "past":
+            return f"☑️ <s>{time}</s> · {title} · <i>{labels['st_past']}</i>"
+
+        lines = [_status_line(lesson, info, labels, lang, now)]
+
+    else:
+        lines = [f"🕒 <b>{time}</b>"] if time else []
 
     lines.append(f"📘 <b>{title}</b>")
 
+    if teacher:
+        lines.append(f"👤 {teacher}")
+
+    # Kurs nomi fan nomini takrorlasa (masalan «Tajvid - amaliy» ↔ «Tajvid amaliy») — ko'rsatilmaydi
+    if course and _norm(course) not in _norm(raw_title) and _norm(raw_title) not in _norm(course):
+        lines.append(f"📚 {escape(course)}")
+
     # Ikkala universitet ulangan bo'lsa: dars qaysi universitetniki
     if lesson.get("uni"):
-        lines.append(f"🏫 {escape(str(lesson['uni']))}")
-
-    if course:
-        lines.append(f"{labels['course']}: {course}")
-
-    if teacher:
-        lines.append(f"{labels['teacher']}: {teacher}")
-
-    if show_status:
-        status = lesson.get("status", "upcoming")
-
-        if status in ("live", "past", "upcoming"):
-            lines.append(labels[status])
+        lines.append(f"🏫 <i>{escape(str(lesson['uni']))}</i>")
 
     return "\n".join(lines)
 
 
-def format_schedule(schedule, lang="uz", show_status=False):
+def format_schedule(schedule, lang="uz", show_status=False, now=None):
 
     labels = LABELS.get(lang, LABELS["uz"])
 
@@ -467,8 +535,9 @@ def format_schedule(schedule, lang="uz", show_status=False):
         parts = [f"📅 <b>{day_name}</b>"]
 
         for lesson in day.get("lessons", []):
-            parts.append(format_lesson(lesson, lang, show_status=show_status))
+            parts.append(format_lesson(lesson, lang, show_status=show_status, now=now))
 
         messages.append("\n\n".join(parts))
 
     return "\n\n".join(messages)
+

@@ -700,6 +700,13 @@ def split_title_teacher(summary, description=""):
     if match and match.group(1) and _looks_like_name(match.group(2)):
         return match.group(1).strip(), match.group(2).strip()
 
+    # Vergul bilan: «Заучивание Корана (хифз), Фозилов Джололуддин Абдурашидович»
+    if "," in summary:
+        head, _, tail = summary.rpartition(",")
+
+        if head.strip() and _looks_like_name(tail):
+            return head.strip(), tail.strip()
+
     parts = [part.strip() for part in re.split(r"\s+[-–—|/]\s+", summary) if part.strip()]
 
     if len(parts) >= 2:
@@ -942,11 +949,17 @@ def build_week(events, now=None, week=0, lang="uz", portal_url=None):
             "lessons": [],
         })
 
+        title, teacher = event.get("title") or "", event.get("teacher") or ""
+
+        # Eski keshdagi darslar uchun ham (ustoz ismi sarlavhada qolgan bo'lsa)
+        if not teacher:
+            title, teacher = split_title_teacher(title)
+
         day["lessons"].append({
             "time": f"{start:%H:%M}–{end:%H:%M}",
-            "title": event.get("title") or "",
+            "title": title,
             "course": "",
-            "teacher": event.get("teacher") or "",
+            "teacher": teacher,
             "lesson_id": _lesson_id(event),
             "status": status,
             "source": "moodle",
