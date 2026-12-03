@@ -108,6 +108,14 @@ async def connect_db():
             )
         """)
 
+        # Foydalanish muddati: NULL — umrbod (avval tasdiqlanganlar ham umrbod qoladi)
+        await conn.execute("""
+            ALTER TABLE users
+                ADD COLUMN IF NOT EXISTS access_until TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS access_period TEXT,
+                ADD COLUMN IF NOT EXISTS expiry_warned BOOLEAN NOT NULL DEFAULT FALSE
+        """)
+
         # Admin bilan suhbat: qaysi chatdagi qaysi xabar qaysi suhbatdoshga tegishli
         # (Telegram'da xabarga «Javob berish» qilinganda kimga yuborishni bilish uchun)
         await conn.execute("""
@@ -183,18 +191,64 @@ async def set_user_language(telegram_id, language):
 
 
 async def is_approved(telegram_id):
-    async with pool.acquire() as conn:
-        status = await conn.fetchval("""
-            SELECT status FROM users
-            WHERE telegram_id = $1
-        """, telegram_id)
+    """Tasdiqlangan va foydalanish muddati tugamagan."""
 
-        return status == "approved"
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval("""
+            SELECT status = 'approved' AND (access_until IS NULL OR access_until > NOW())
+            FROM users
+            WHERE telegram_id = $1
+        """, telegram_id))
+
+
+async def grant_access(telegram_id, until, period):
+    """Admin tasdiqladi yoki muddatni uzaytirdi: until=None — umrbod."""
+
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            UPDATE users
+            SET status = 'approved',
+                access_until = $2,
+                access_period = $3,
+                expiry_warned = FALSE,
+                updated_at = NOW()
+            WHERE telegram_id = $1
+        """, telegram_id, until, period)
+
+
+async def expire_due_users():
+    """Muddati tugaganlarni «expired» qiladi va ularni qaytaradi (xabar yuborish uchun)."""
+
+    async with pool.acquire() as conn:
+        return await conn.fetch("""
+            UPDATE users
+            SET status = 'expired', updated_at = NOW()
+            WHERE status = 'approved'
+              AND access_until IS NOT NULL
+              AND access_until <= NOW()
+            RETURNING telegram_id, full_name, username, language, access_period, access_until
+        """)
+
+
+async def users_to_warn(before_seconds):
+    """Muddati yaqinda tugaydiganlar (har biri bir marta ogohlantiriladi)."""
+
+    async with pool.acquire() as conn:
+        return await conn.fetch("""
+            UPDATE users
+            SET expiry_warned = TRUE
+            WHERE status = 'approved'
+              AND NOT expiry_warned
+              AND access_until IS NOT NULL
+              AND access_until > NOW()
+              AND access_until <= NOW() + make_interval(secs => $1)
+            RETURNING telegram_id, language, access_period, access_until
+        """, float(before_seconds))
 
 
 async def update_user_status(telegram_id, status):
     allowed_statuses = {
-        "pending", "approved", "rejected", "blocked"
+        "pending", "approved", "rejected", "blocked", "expired"
     }
 
     if status not in allowed_statuses:
@@ -301,7 +355,7 @@ _SETTING_FIELDS = set(DEFAULT_SETTINGS)
 async def get_user_settings(telegram_id):
     async with pool.acquire() as conn:
         row = await conn.fetchrow("""
-            SELECT reminders_enabled, remind_minutes, morning_digest
+            SELECT reminders_enabled, remind_minutes, morning_digest, access_until, access_period
             FROM users
             WHERE telegram_id = $1
         """, telegram_id)
@@ -360,6 +414,7 @@ async def get_notification_targets():
                    u.remind_minutes, u.morning_digest
             FROM users u
             WHERE u.status = 'approved'
+              AND (u.access_until IS NULL OR u.access_until > NOW())
               AND (u.reminders_enabled OR u.morning_digest)
               AND (
                   EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
@@ -628,7 +683,8 @@ async def ensure_owner(telegram_id, full_name="Administrator"):
             INSERT INTO users (telegram_id, full_name, status)
             VALUES ($1, $2, 'approved')
             ON CONFLICT (telegram_id)
-            DO UPDATE SET status = 'approved', updated_at = NOW()
+            DO UPDATE SET status = 'approved', access_until = NULL, access_period = 'life',
+                          updated_at = NOW()
         """, telegram_id, full_name)
 
 
@@ -664,7 +720,7 @@ async def get_stats():
 async def list_users(limit=30):
     async with pool.acquire() as conn:
         return await conn.fetch("""
-            SELECT telegram_id, full_name, username, status
+            SELECT telegram_id, full_name, username, status, access_until, access_period
             FROM users
             ORDER BY created_at DESC
             LIMIT $1

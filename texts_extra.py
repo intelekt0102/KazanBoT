@@ -139,6 +139,17 @@ EXTRA_TEXTS = {
         "support_admin_prompt": "✍️ <b>{name}</b> uchun javob yozing (matn yoki rasm).\nBekor qilish: /cancel",
         "support_admin_sent": "✅ Javob yuborildi.",
         "support_admin_blocked": "❌ Yetkazilmadi: foydalanuvchi botni to‘xtatgan yoki bloklagan.",
+        "access_line": "🗓 Foydalanish muddati: <b>{value}</b>",
+        "access_granted": "✅ So‘rovingiz tasdiqlandi! Endi botdan foydalanishingiz mumkin.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
+        "access_extended": "🔄 Foydalanish muddatingiz yangilandi.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
+        "access_warning": "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi. Uzaytirish uchun adminga murojaat qiling.",
+        "expired": (
+            "⌛ Botdan foydalanish muddatingiz tugadi.\n\n"
+            "Uzaytirish uchun «📨 Uzaytirishni so‘rash» tugmasini bosing — so‘rovingiz adminga yuboriladi."
+        ),
+        "renew_btn": "📨 Uzaytirishni so‘rash",
+        "renew_sent": "✅ So‘rovingiz adminga yuborildi. Javobni kuting.",
+        "renew_wait": "⏳ So‘rovingiz allaqachon yuborilgan. Admin javobini kuting.",
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
             "Ikki universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
@@ -295,6 +306,17 @@ EXTRA_TEXTS = {
         "support_admin_prompt": "✍️ Напишите ответ для <b>{name}</b> (текст или фото).\nОтмена: /cancel",
         "support_admin_sent": "✅ Ответ отправлен.",
         "support_admin_blocked": "❌ Не доставлено: пользователь остановил или заблокировал бота.",
+        "access_line": "🗓 Срок доступа: <b>{value}</b>",
+        "access_granted": "✅ Ваша заявка одобрена! Теперь вы можете пользоваться ботом.\n\n🗓 Срок доступа: <b>{value}</b>",
+        "access_extended": "🔄 Срок вашего доступа обновлён.\n\n🗓 Срок доступа: <b>{value}</b>",
+        "access_warning": "⏳ Срок вашего доступа к боту закончится <b>{date}</b>. Чтобы продлить, обратитесь к администратору.",
+        "expired": (
+            "⌛ Срок вашего доступа к боту истёк.\n\n"
+            "Чтобы продлить, нажмите «📨 Запросить продление» — запрос получит администратор."
+        ),
+        "renew_btn": "📨 Запросить продление",
+        "renew_sent": "✅ Запрос отправлен администратору. Ожидайте ответа.",
+        "renew_wait": "⏳ Запрос уже отправлен. Ожидайте ответа администратора.",
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
             "Читает ваше расписание на сайтах двух университетов и присылает напоминание "
