@@ -1255,10 +1255,6 @@ def settings_keyboard(settings, lang):
             text=f"{texts['set_digest']}: {dig_mark}",
             callback_data="set:dig"
         )],
-        [InlineKeyboardButton(
-            text=texts["set_delete"],
-            callback_data="set:del"
-        )],
     ])
 
 
