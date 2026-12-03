@@ -32,6 +32,11 @@ DAY_DISPLAY = {
 }
 
 
+def day_with_date(moment, lang="uz"):
+    """«Juma: 04.12.2026» — sarlavhalar uchun kun nomi va sana."""
+    return f"{DAY_DISPLAY.get(lang, DAY_DISPLAY['uz'])[moment.weekday()]}: {moment:%d.%m.%Y}"
+
+
 def localized_day_name(raw_name, lang="uz"):
     index = day_index(raw_name)
 
@@ -589,7 +594,7 @@ def format_lesson(lesson, lang="uz", show_status=False, now=None):
     return "\n".join(lines)
 
 
-def format_schedule(schedule, lang="uz", show_status=False, now=None):
+def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=True):
 
     labels = LABELS.get(lang, LABELS["uz"])
 
@@ -601,7 +606,8 @@ def format_schedule(schedule, lang="uz", show_status=False, now=None):
     for day in schedule:
         day_name = escape(localized_day_name(day.get("day", ""), lang))
 
-        parts = [f"📅 <b>{day_name}</b>"]
+        # Bugungi/ertangi jadvalda kun nomi sarlavhada turadi — takrorlanmaydi
+        parts = [f"📅 <b>{day_name}</b>"] if show_day else []
 
         for lesson in day.get("lessons", []):
             parts.append(format_lesson(lesson, lang, show_status=show_status, now=now))

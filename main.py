@@ -20,6 +20,7 @@ from schedule import (
     find_next_lesson,
     humanize_minutes,
     current_lessons,
+    day_with_date,
     TZ,
 )
 from service import (
@@ -442,7 +443,7 @@ async def send_schedule_to_user(
         chunks, current = [], ""
 
         for day in schedule:
-            day_text = format_schedule([day], lang, show_status=today_only)
+            day_text = format_schedule([day], lang, show_status=today_only, show_day=not today_only)
 
             if current and len(current) + len(day_text) > 3500:
                 chunks.append(current)
@@ -453,10 +454,10 @@ async def send_schedule_to_user(
         if current:
             chunks.append(current)
 
-        # Bugungi jadval sarlavhasi sana bilan: «📅 Bugungi darslar (03.12.2026)»
+        # Bugungi jadval sarlavhasi kun va sana bilan: «📅 Bugungi darslar (Juma: 04.12.2026)»
         if today_only and chunks:
             title = texts["today_title"].format(
-                date=f"{datetime.now(TZ):%d.%m.%Y}"
+                date=day_with_date(datetime.now(TZ), lang)
             )
             chunks[0] = f"{title}\n\n{chunks[0]}"
 
@@ -1288,10 +1289,10 @@ async def send_tomorrow_lessons(message: Message, lang: str):
 
     tomorrow = now + timedelta(days=1)
 
-    title = texts["tomorrow_title"].format(date=f"{tomorrow:%d.%m.%Y}")
+    title = texts["tomorrow_title"].format(date=day_with_date(tomorrow, lang))
 
     await loading.edit_text(
-        f"{title}\n\n{format_schedule(days, lang)}",
+        f"{title}\n\n{format_schedule(days, lang, show_day=False)}",
         disable_web_page_preview=True
     )
 
