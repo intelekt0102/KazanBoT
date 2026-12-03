@@ -7,7 +7,7 @@ EXTRA_TEXTS = {
         "loading": "⏳ Yuklanmoqda...",
         "connect_first": "🔐 Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
-        "login_intro": "Ushbu botdan foydalanish uchun universitet saytidagi shaxsiy profilingizga ulanishingiz zarur!",
+        "login_intro": "Darslar haqidagi ma’lumotlarni olish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
         "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
         "bad_login": "Login noto‘g‘ri yoki juda uzun. Iltimos, qayta yuboring.",
         "cannot_delete_login": (
@@ -138,7 +138,7 @@ EXTRA_TEXTS = {
         "loading": "⏳ Загрузка...",
         "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
-        "login_intro": "Для использования этого бота необходимо подключиться к личному профилю на сайте университета!",
+        "login_intro": "Чтобы получать информацию о занятиях, необходимо подключиться к вашему личному профилю на сайте uz.do-kazankiu.ru!",
         "need_admin_approval": "Сначала необходимо дождаться одобрения администратора.",
         "bad_login": "Логин неверный или слишком длинный. Пожалуйста, отправьте ещё раз.",
         "cannot_delete_login": (
