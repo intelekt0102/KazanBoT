@@ -27,6 +27,7 @@ Meet havolasi bilan eslatma yuboradi.
 | `DATABASE_SSL` | (ixtiyoriy) `require` (standart) yoki `disable` |
 | `BROWSER_SLOTS` | (ixtiyoriy) bir vaqtdagi brauzerlar soni, standart `2` |
 | `PORTAL_HTTP` | (ixtiyoriy) `0` — HTTP-kirishni o'chirib, faqat Chromium ishlatadi |
+| `LOGIN_IMAGE_PATH` | (ixtiyoriy) kirish rasmi yo'li. Standart: `reply_images.webp` (yoki `.jpg/.png`) — `main.py` bilan bir papkada |
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
 
 ## Kalitni almashtirish

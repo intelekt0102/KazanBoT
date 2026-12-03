@@ -66,6 +66,12 @@ async def connect_db():
                 ADD COLUMN IF NOT EXISTS portal_first_name TEXT
         """)
 
+        # Jadval keshi qaysi tilda olingan (til almashganda qayta olish uchun)
+        await conn.execute("""
+            ALTER TABLE student_schedules
+                ADD COLUMN IF NOT EXISTS lang TEXT
+        """)
+
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS sent_notifications (
                 telegram_id BIGINT NOT NULL
@@ -166,7 +172,7 @@ async def update_user_status(telegram_id, status):
         """, telegram_id, status)
 
 
-async def save_student_schedule(telegram_id, schedule_data):
+async def save_student_schedule(telegram_id, schedule_data, lang="uz"):
     schedule_json = json.dumps(
         schedule_data,
         ensure_ascii=False
@@ -175,20 +181,21 @@ async def save_student_schedule(telegram_id, schedule_data):
     async with pool.acquire() as conn:
         await conn.execute("""
             INSERT INTO student_schedules (
-                telegram_id, schedule_data, fetched_at, updated_at
+                telegram_id, schedule_data, lang, fetched_at, updated_at
             )
-            VALUES ($1, $2::jsonb, NOW(), NOW())
+            VALUES ($1, $2::jsonb, $3, NOW(), NOW())
             ON CONFLICT (telegram_id)
             DO UPDATE SET
                 schedule_data = EXCLUDED.schedule_data,
+                lang = EXCLUDED.lang,
                 fetched_at = NOW(),
                 updated_at = NOW()
-        """, telegram_id, schedule_json)
+        """, telegram_id, schedule_json, lang)
 
 async def get_student_schedule(telegram_id):
     async with pool.acquire() as conn:
         return await conn.fetchrow("""
-            SELECT schedule_data, fetched_at
+            SELECT schedule_data, fetched_at, lang
             FROM student_schedules
             WHERE telegram_id = $1
         """, telegram_id)

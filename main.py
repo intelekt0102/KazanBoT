@@ -43,7 +43,8 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
     KeyboardButton,
     InlineKeyboardMarkup,
-    InlineKeyboardButton
+    InlineKeyboardButton,
+    FSInputFile
 )
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -211,14 +212,8 @@ LANGUAGES = {
         "change_language": "🌐 Tilni o‘zgartirish",
         "help_text": "Botdan foydalanish uchun avval universitet saytidagi hisobingizga kiring. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
         "connect": "🔐 Tizimga kirish/chiqish",
-        "enter_username": (
-            "🔑 Universitet saytidagi shaxsiy loginingizni yuboring:\n\n"
-            "Bekor qilish uchun /cancel buyrug‘ini yuboring."
-        ),
-        "enter_password": (
-            "🔒 Endi parolingizni yuboring:\n\n"
-            "Xavfsizlik uchun yuborgan xabaringiz o‘chiriladi."
-        ),
+        "enter_username": "📧 Emailingizni kiriting:",
+        "enter_password": "🔑 Endi parolingizni kiriting:",
         "credentials_saved": (
             "✅ <b>Tabriklaymiz! Siz shaxsiy profilingizga muvaffaqiyatli ulandingiz!</b>\n\n"
             "Endi shaxsiy dars jadvalingizni olish imkoniyatiga egasiz."
@@ -246,14 +241,8 @@ LANGUAGES = {
         "change_language": "🌐 Изменить язык",
         "help_text": "Чтобы пользоваться ботом, сначала войдите в свой личный профиль на сайте университета. После этого вы сможете просматривать расписание на сегодня или на неделю.",
         "connect": "🔐 Вход/выход",
-        "enter_username": (
-            "🔑 Отправьте ваш личный логин на сайте университета: \n\n"
-            "Для отмены отправьте /cancel."
-        ),
-        "enter_password": (
-            "🔒 Теперь отправьте пароль: \n\n"
-            "В целях безопасности отправленное сообщение будет удалено."
-        ),
+        "enter_username": "📧 Введите вашу электронную почту:",
+        "enter_password": "🔑 Теперь введите ваш пароль:",
         "credentials_saved": (
             "✅ <b>Поздравляем! Вы успешно подключились к своему личному профилю!</b>\n\n"
             "Теперь вы можете получить своё личное расписание занятий."
@@ -732,6 +721,69 @@ async def delete_sensitive_message(message: Message):
         return False
 
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# GitHub'ga yuklangan rasm (main.py bilan bir papkada turishi kerak).
+# Boshqa joyda bo'lsa, LOGIN_IMAGE_PATH o'zgaruvchisida yo'lini ko'rsating.
+LOGIN_IMAGE_NAMES = (
+    "reply_images.webp",
+    "reply_images.jpg",
+    "reply_images.jpeg",
+    "reply_images.png",
+)
+
+_login_image_cache = {}  # Telegram file_id: rasm qayta yuklanmasin
+
+
+def find_login_images():
+    candidates = []
+
+    custom = os.getenv("LOGIN_IMAGE_PATH")
+
+    if custom:
+        candidates.append(custom)
+
+    for folder in (BASE_DIR, os.path.join(BASE_DIR, "images"), os.path.join(BASE_DIR, "assets")):
+        for name in LOGIN_IMAGE_NAMES:
+            candidates.append(os.path.join(folder, name))
+
+    return [path for path in candidates if os.path.isfile(path)]
+
+
+async def send_login_intro(message: Message, lang: str):
+    """
+    Tizimga kirishdan oldin: rasm + «Ushbu botdan foydalanish uchun saytdagi shaxsiy
+    profilingizga ulanishingiz zarur!». Rasm topilmasa yoki yuborib bo'lmasa, faqat matn.
+    """
+
+    caption = LANGUAGES[lang]["login_intro"]
+
+    file_id = _login_image_cache.get("file_id")
+
+    if file_id:
+        try:
+            await message.answer_photo(file_id, caption=caption)
+            return
+        except Exception:
+            _login_image_cache.pop("file_id", None)
+
+    for path in find_login_images():
+        try:
+            sent = await message.answer_photo(FSInputFile(path), caption=caption)
+
+            try:
+                _login_image_cache["file_id"] = sent.photo[-1].file_id
+            except Exception:
+                pass
+
+            return
+
+        except Exception as error:
+            logger.warning("Kirish rasmini yuborib bo'lmadi (%s): %s", path, error)
+
+    await message.answer(caption)
+
+
 async def start_connect_handler(
     message: Message,
     state: FSMContext
@@ -762,6 +814,9 @@ async def start_connect_handler(
     await state.set_state(
         ConnectStates.waiting_for_username
     )
+
+    # Avval rasm va tushuntirish, keyin email so'raladi
+    await send_login_intro(message, lang)
 
     await message.answer(
         LANGUAGES[lang]["enter_username"]
@@ -989,7 +1044,8 @@ async def receive_password_handler(
         # 4. Olingan jadvalni ham bazaga saqlaymiz
         await database.save_student_schedule(
             user_id,
-            schedule
+            schedule,
+            lang
         )
 
         # 5. Jarayonni yakunlaymiz

@@ -59,7 +59,13 @@ async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
 
     usable = cached["data"] if cached and cached["same_week"] else None
 
-    stale = usable is None or cached["age_minutes"] > max_age_minutes
+    # Til almashtirilgan bo'lsa jadval yangi tilda qayta olinadi
+    # (portal ishlamasa, vaqt muhimroq: eski tildagi jadval bilan eslatma yuboriladi)
+    stale = (
+        usable is None
+        or cached["age_minutes"] > max_age_minutes
+        or cached["lang"] != lang
+    )
 
     blocked_until = _backoff.get(telegram_id)
 
@@ -249,7 +255,7 @@ async def process_user(bot, target, now):
 
     # 0. Havolasi keshda bor darslarning eslatmasi DARHOL yuboriladi:
     #    portal sekin yoki navbat uzun bo'lsa ham eslatma kechikmaydi.
-    if wants_reminders and cached and cached["same_week"]:
+    if wants_reminders and cached and cached["same_week"] and cached["lang"] == lang:
         await send_due_reminders(
             bot, telegram_id, lang, cached["data"], now,
             target["remind_minutes"], only_with_link=True

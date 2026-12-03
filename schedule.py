@@ -26,6 +26,22 @@ _DAY_LOOKUP = {
     name: index for index, names in DAY_NAMES.items() for name in names
 }
 
+# Kun nomlari ko'rsatishda (sayt qaysi tilda bergan bo'lishidan qat'i nazar) foydalanuvchi tilida chiqadi
+DAY_DISPLAY = {
+    "uz": ("Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"),
+    "ru": ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"),
+}
+
+
+def localized_day_name(raw_name, lang="uz"):
+    index = day_index(raw_name)
+
+    if index is None:
+        return str(raw_name or "")
+
+    return DAY_DISPLAY.get(lang, DAY_DISPLAY["uz"])[index]
+
+
 LABELS = {
     "uz": {
         "course": "📋 Fan",
@@ -385,7 +401,7 @@ def format_schedule(schedule, lang="uz", show_status=False):
     messages = []
 
     for day in schedule:
-        day_name = escape(str(day.get("day", "")))
+        day_name = escape(localized_day_name(day.get("day", ""), lang))
 
         parts = [f"📅 <b>{day_name}</b>"]
 

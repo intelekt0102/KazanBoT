@@ -55,6 +55,8 @@ async def load_cached_schedule(telegram_id):
         "data": data,
         "age_minutes": age.total_seconds() / 60,
         "same_week": _same_week(fetched_at),
+        # Qaysi tilda olingan (eski yozuvlarda NULL -> noma'lum -> qayta olinadi)
+        "lang": record["lang"],
     }
 
 
@@ -75,9 +77,12 @@ async def get_student_schedule_data(
 
         cached = await load_cached_schedule(telegram_id)
 
+        # Kesh faqat SHU TILDA olingan bo'lsa yaroqli: til almashtirilgan bo'lsa,
+        # jadval (fan, o'qituvchi, dars nomlari) yangi tilda qayta olinadi.
         if (
             cached
             and cached["same_week"]
+            and cached["lang"] == lang
             and not force_refresh
             and cached["age_minutes"] < max_age_minutes
         ):
@@ -97,7 +102,7 @@ async def get_student_schedule_data(
 
             schedule = parse_schedule(page_html)
 
-            await database.save_student_schedule(telegram_id, schedule)
+            await database.save_student_schedule(telegram_id, schedule, lang)
 
             return schedule, False, False
 
