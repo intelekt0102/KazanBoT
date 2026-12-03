@@ -315,6 +315,25 @@ async def _moodle_schedule(
 # UMUMIY FUNKSIYALAR (bot va eslatmalar shularni chaqiradi)
 # ==========================================
 
+async def _run_parallel(first, second):
+    """
+    Ikkala saytni BIR VAQTDA so'raydi: kutish vaqti yig'indi emas, eng sekinining vaqti.
+    Qaytaradi: (natija_yoki_xato, natija_yoki_xato). Bittasining xatosi ikkinchisini to'xtatmaydi.
+    """
+
+    results = await asyncio.gather(first, second, return_exceptions=True)
+
+    # Bekor qilish (CancelledError) xato emas — yuqoriga uzatiladi
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, Exception):
+            raise result
+
+    return results
+
+
+async def _nothing():
+    return None
+
 async def load_cached_schedule(telegram_id, lang="uz"):
     """
     Bazadagi jadval (portalga bormaydi): {"data", "age_minutes", "same_week", "lang"} yoki None.
@@ -388,15 +407,20 @@ async def get_student_schedule_data(
         if not kiu_connected and not account:
             raise ValueError("Portal hisobi ulanmagan.")
 
+        # Ikkala sayt parallel: 1-sayt (portal) va 2-sayt (Google Calendar) bir vaqtda
+        kiu_result, moodle_result = await _run_parallel(
+            _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes)
+            if kiu_connected else _nothing(),
+            _moodle_schedule(telegram_id, account, lang, now, force_refresh, max_age_minutes)
+            if account else _nothing(),
+        )
+
         kiu_data, kiu_cache, kiu_stale, kiu_error = None, True, False, None
 
-        if kiu_connected:
-            try:
-                kiu_data, kiu_cache, kiu_stale = await _kiu_schedule(
-                    telegram_id, lang, force_refresh, max_age_minutes
-                )
-            except Exception as error:
-                kiu_error = error
+        if isinstance(kiu_result, Exception):
+            kiu_error = kiu_result
+        elif kiu_result is not None:
+            kiu_data, kiu_cache, kiu_stale = kiu_result
 
         if not account:
             if kiu_error is not None:
@@ -404,16 +428,14 @@ async def get_student_schedule_data(
 
             return kiu_data, kiu_cache, kiu_stale
 
-        try:
-            moodle_days, moodle_cache, moodle_stale = await _moodle_schedule(
-                telegram_id, account, lang, now, force_refresh, max_age_minutes
-            )
-        except Exception as error:
+        if isinstance(moodle_result, Exception):
             if not kiu_connected or kiu_error is not None:
-                raise (kiu_error or error)
+                raise (kiu_error or moodle_result)
 
             # Ikkinchi sayt ishlamadi — birinchisining jadvali ko'rsatiladi
             return kiu_data, kiu_cache, True
+
+        moodle_days, moodle_cache, moodle_stale = moodle_result
 
         if kiu_error is not None:
             if isinstance(kiu_error, PortalAuthenticationError):
@@ -447,36 +469,41 @@ async def fetch_schedule_for_week(telegram_id, lang="uz", week=1):
     if not credentials and not account:
         raise ValueError("Hisob ulanmagan.")
 
+    async def kiu_week():
+        page_html = await get_portal_schedule(
+            username=credentials["username"],
+            password=credentials["password"],
+            lang=lang,
+            week=week
+        )
+        return parse_schedule(page_html)
+
+    # Ikkala sayt parallel
+    kiu_result, moodle_result = await _run_parallel(
+        kiu_week() if credentials else _nothing(),
+        _moodle_schedule(telegram_id, account, lang, now, week=week) if account else _nothing(),
+    )
+
     kiu_days, kiu_error = None, None
 
-    if credentials:
-        try:
-            page_html = await get_portal_schedule(
-                username=credentials["username"],
-                password=credentials["password"],
-                lang=lang,
-                week=week
-            )
-            kiu_days = parse_schedule(page_html)
+    if isinstance(kiu_result, Exception):
+        if not account:
+            raise kiu_result
 
-        except Exception as error:
-            if not account:
-                raise
-
-            kiu_error = error
-            logger.warning("uz.do-kazankiu.ru keyingi hafta jadvali olinmadi: %s", error)
+        kiu_error = kiu_result
+        logger.warning("uz.do-kazankiu.ru keyingi hafta jadvali olinmadi: %s", kiu_result)
+    else:
+        kiu_days = kiu_result
 
     if not account:
         return kiu_days
 
-    try:
-        moodle_days, _, _ = await _moodle_schedule(
-            telegram_id, account, lang, now, week=week
-        )
-    except Exception:
+    if isinstance(moodle_result, Exception):
         if kiu_days is None:
-            raise (kiu_error or ValueError("Jadval olinmadi."))
+            raise (kiu_error or moodle_result)
 
         return kiu_days
+
+    moodle_days, _, _ = moodle_result
 
     return merge_schedules(kiu_days, moodle_days, label_sources=bool(credentials))

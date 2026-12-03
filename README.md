@@ -24,6 +24,9 @@ Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darsl
 5. Saytga login bilan faqat ulanishda va kuniga bir marta (guruh/kalendar almashganini bilish uchun)
    kiriladi; kalendar esa har ~60 daqiqada o'qiladi.
 
+Ikkala sayt **parallel** so'raladi (`asyncio.gather`): kutish vaqti yig'indi emas, eng sekin saytning
+vaqti. Bittasi xato bersa ham ikkinchisining jadvali ko'rsatiladi.
+
 Ikkinchi saytda davomat qanday belgilanishi noma'lum, shuning uchun standart holatda bot u yerdagi
 darslar uchun Meet havolasini bermaydi — «Saytdagi jadval» tugmasi guruhning jadval sahifasini ochadi.
 
