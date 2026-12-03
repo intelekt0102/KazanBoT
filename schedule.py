@@ -270,17 +270,23 @@ def find_next_lesson(schedule, now=None):
     return best
 
 
-# Birinchi saytda faqat boshlanish vaqti bor: tugashi shu bilan taxmin qilinadi
-DEFAULT_LESSON_MINUTES = 80
+# Birinchi saytda faqat boshlanish vaqti bor, darslar ustma-ust tushishi mumkin (oldingi dars
+# tugamay turib keyingisi boshlanadi). Sayt javob bermaganda har bir dars kamida shuncha davom etadi deb olinadi.
+LAST_LESSON_MIN_MINUTES = 80
+
+# Bitta dars eng ko'pi 2 soat 30 daqiqa, ba'zan 2 soat 45 daqiqa davom etadi. Sayt darsni «o'tib ketgan»ga
+# kechikib o'tkazadi: boshlanganidan shuncha vaqt o'tgach, sayt hali «davom etmoqda» desa ham, dars tugagan.
+MAX_LESSON_MINUTES = 165
 
 _RANGE_RE = re.compile(r"(\d{1,2})[:.](\d{2})\D+(\d{1,2})[:.](\d{2})")
 
 
-def lesson_bounds(lesson, day_lessons, lesson_date):
+def lesson_bounds(lesson, lesson_date):
     """
-    Darsning boshlanish va tugash vaqti (TZ). Tugash: «17:30–18:50» ko'rinishida yozilgan bo'lsa
-    o'shandan; bo'lmasa shu saytning keyingi darsi boshlanishigacha, lekin 80 daqiqadan oshmaydi.
-    Qaytaradi: (start, end, end_is_estimated) yoki None.
+    Darsning boshlanishi va tugashi (TZ): (start, end, exact) yoki None.
+    exact=True — tugash vaqti yozilgan («17:30–18:50», 2-sayt kalendari).
+    exact=False — tugash noma'lum: end = boshlanish + 80 daqiqa (bu MINIMUM, dars uzoqroq ham bo'lishi mumkin).
+    Boshqa darslarga qaralmaydi: darslar ustma-ust tushishi mumkin.
     """
 
     start_time = parse_time(lesson.get("time"))
@@ -298,37 +304,24 @@ def lesson_bounds(lesson, day_lessons, lesson_date):
         )
 
         if end > start:
-            return start, end, False
+            return start, end, True
 
-    end = start + timedelta(minutes=DEFAULT_LESSON_MINUTES)
-
-    for other in day_lessons:
-        if other is lesson or other.get("source") != lesson.get("source"):
-            continue
-
-        other_time = parse_time(other.get("time"))
-
-        if other_time is None:
-            continue
-
-        other_start = datetime.combine(lesson_date, other_time, TZ)
-
-        if start < other_start < end:
-            end = other_start
-
-    return start, end, True
+    return start, start + timedelta(minutes=LAST_LESSON_MIN_MINUTES), False
 
 
 def current_lessons(schedule, now=None):
     """
-    Ayni vaqtda davom etayotgan darslar: [{"lesson", "start", "end", "estimated"}].
+    Ayni vaqtda davom etayotgan darslar: [{"lesson", "start", "end", "estimated", "overtime"}].
+    Bir vaqtda bir nechta dars bo'lishi mumkin (darslar ustma-ust tushadi).
 
-    Asosiy mezon — dars VAQTI (boshlangan va hali tugamagan):
     - 2-sayt (Google Calendar): kalendardagi aniq boshlanish-tugash vaqti.
-    - 1-sayt: boshlanish vaqti saytdan; tugash — keyingi darsgacha yoki 80 daqiqa.
-      Saytning ws-lesson-live belgisi yolg'iz o'zi ishonchli emas (saytda bir kunning bir nechta
-      darsi bir vaqtda «live» turadi), lekin sayt darsni «o'tib ketgan» (past) desa — u tugagan.
-    - estimated=True: sayt javob bermagan, ma'lumot eski keshdan (lesson["stale"]).
+    - 1-sayt, saytdan YANGI olingan: saytning o'z belgisi hal qiladi — ws-lesson-live va
+      boshlanish vaqti kelgan bo'lsa «davom etmoqda», lekin boshlanganidan ko'pi bilan 2 soat 45 daqiqa
+      (sayt «o'tib ketgan»ni kechikib qo'yadi); sayt hali ochmagan (upcoming) yoki «o'tib ketgan» (past)
+      dars ko'rsatilmaydi. overtime=True — dars 80 daqiqadan oshgan, sayt hali «davom etmoqda» deb ko'rsatmoqda.
+    - 1-sayt, eski keshdan (sayt javob bermagan, lesson["stale"]): belgi eskirgan bo'lishi mumkin —
+      har bir dars boshlanganidan 80 daqiqa ichida «davom etmoqda» deb taxmin qilinadi (estimated=True);
+      80 daqiqadan 2 soat 45 daqiqagacha — «ehtimol davom etmoqda» (maybe=True).
     """
 
     now = now or datetime.now(TZ)
@@ -338,29 +331,48 @@ def current_lessons(schedule, now=None):
     if not today:
         return []
 
-    lessons = today[0].get("lessons", [])
     result = []
 
-    for lesson in lessons:
-        bounds = lesson_bounds(lesson, lessons, now.date())
+    for lesson in today[0].get("lessons", []):
+        bounds = lesson_bounds(lesson, now.date())
 
         if bounds is None:
             continue
 
         start, end, _ = bounds
 
-        if not start <= now < end:
+        if now < start:
             continue
 
-        if lesson.get("source") != "moodle" and lesson.get("status") == "past":
-            continue
+        stale = bool(lesson.get("stale"))
+        overtime = maybe = False
 
-        result.append({
-            "lesson": lesson,
-            "start": start,
-            "end": end,
-            "estimated": bool(lesson.get("stale")),
-        })
+        if lesson.get("source") == "moodle":
+            live = now < end
+
+        elif stale:
+            live = (
+                lesson.get("status") != "past"
+                and now < start + timedelta(minutes=MAX_LESSON_MINUTES)
+            )
+            maybe = live and now >= end
+
+        else:
+            live = (
+                lesson.get("status") == "live"
+                and now < start + timedelta(minutes=MAX_LESSON_MINUTES)
+            )
+            overtime = live and now >= end
+
+        if live:
+            result.append({
+                "lesson": lesson,
+                "start": start,
+                "end": end,
+                "estimated": stale,
+                "overtime": overtime,
+                "maybe": maybe,
+            })
 
     return result
 

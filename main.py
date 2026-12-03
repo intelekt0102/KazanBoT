@@ -20,6 +20,7 @@ from schedule import (
     find_next_lesson,
     humanize_minutes,
     current_lessons,
+    LAST_LESSON_MIN_MINUTES,
     TZ,
 )
 from service import (
@@ -28,7 +29,7 @@ from service import (
 )
 import portal_http
 import moodle_portal
-from service import UNI1_LABEL, UNI2_LABEL
+from service import UNI1_LABEL, UNI2_LABEL, failed_sites as service_failed_sites
 from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
 from scheduler import reminder_loop
@@ -1300,6 +1301,9 @@ async def send_tomorrow_lessons(message: Message, lang: str):
 # saytga ortiqcha yuk tushmasin). Ikkinchi sayt holati baribir vaqt bo'yicha hisoblanadi.
 NOW_MAX_AGE_MINUTES = 1
 
+# «Hozirgi darslar»: sayt shuncha soniyada javob bermasa, kutmasdan saqlangan jadval ko'rsatiladi
+NOW_TIMEOUT_SECONDS = 10
+
 
 async def send_current_lessons(message: Message, lang: str):
     """
@@ -1319,7 +1323,10 @@ async def send_current_lessons(message: Message, lang: str):
 
     try:
         schedule, _, stale = await get_student_schedule_data(
-            telegram_id=user_id, lang=lang, max_age_minutes=NOW_MAX_AGE_MINUTES
+            telegram_id=user_id,
+            lang=lang,
+            max_age_minutes=NOW_MAX_AGE_MINUTES,
+            timeout_seconds=NOW_TIMEOUT_SECONDS,
         )
 
     except Exception:
@@ -1336,7 +1343,13 @@ async def send_current_lessons(message: Message, lang: str):
         for item in items:
             block = format_lesson(item["lesson"], lang)
 
-            if item["estimated"]:
+            if item["overtime"]:
+                block += "\n" + texts["now_overtime"].format(minutes=LAST_LESSON_MIN_MINUTES)
+
+            if item.get("maybe"):
+                block += "\n" + texts["now_maybe"]
+
+            elif item["estimated"]:
                 block += "\n" + texts["now_estimated"]
 
             parts.append(block)
@@ -1354,7 +1367,8 @@ async def send_current_lessons(message: Message, lang: str):
             ))
 
     if stale:
-        parts.append(texts["now_stale"])
+        sites = service_failed_sites(user_id) or [UNI1_LABEL]
+        parts.append(texts["now_stale"].format(sites=", ".join(sites)))
 
     today = get_today_schedule(schedule, lang, now=now)
 

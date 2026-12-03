@@ -38,10 +38,15 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
 - 🚫 Davomat va dars havolalari yo'q: bot faqat jadvalni ko'rsatadi va eslatadi
 - 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
-  Mezon — dars vaqti (boshlangan va tugamagan): 2-saytda kalendardagi aniq vaqt, 1-saytda boshlanish vaqti +
-  keyingi darsgacha yoki 80 daqiqa; 1-sayt darsni «o'tib ketgan» desa ko'rsatilmaydi. Saytning `ws-lesson-live`
-  belgisi yolg'iz o'zi ishlatilmaydi: saytda bir kunning bir nechta darsi bir vaqtda «live» turadi.
-  Sayt javob bermasa — oxirgi saqlangan jadval, «taxminiy» belgisi va ogohlantirish bilan. Hozir dars bo'lmasa —
+  Darslar ustma-ust tushishi mumkin (oldingisi tugamay keyingisi boshlanadi), shuning uchun bir vaqtda bir nechta
+  dars ko'rsatilishi mumkin. 2-saytda kalendardagi aniq boshlanish-tugash vaqti ishlatiladi. 1-saytda (yangi
+  ma'lumot) saytning `ws-lesson-live` belgisi hal qiladi: boshlanish vaqti kelgan va sayt «davom etmoqda» desa —
+  davom etmoqda (80 daqiqadan oshsa izoh bilan), lekin boshlanganidan ko'pi bilan 2 soat 45 daqiqa
+  (`MAX_LESSON_MINUTES`; sayt «o'tib ketgan»ni kechikib qo'yadi); «o'tib ketgan» yoki hali ochilmagan dars
+  ko'rsatilmaydi.
+  Sayt 10 soniyada (`NOW_TIMEOUT_SECONDS`) javob bermasa, kutmasdan oxirgi saqlangan jadval olinadi (so'rov
+  fonda davom etib, keshni yangilaydi): har bir dars boshlanganidan 80 daqiqa ichida «taxminiy», 80 daqiqadan
+  2 soat 45 daqiqagacha «ehtimol davom etmoqda». Ogohlantirishda qaysi sayt javob bermagani yoziladi. Hozir dars bo'lmasa —
   bugungi keyingi dars va unga qancha qolgani.
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
