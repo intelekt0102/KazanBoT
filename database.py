@@ -83,6 +83,31 @@ async def connect_db():
             )
         """)
 
+        # --- Ikkinchi universitet (do-kazankiu.ru, Moodle + Google Calendar) ---
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS moodle_accounts (
+                telegram_id BIGINT PRIMARY KEY
+                    REFERENCES users(telegram_id) ON DELETE CASCADE,
+                encrypted_username TEXT NOT NULL,
+                encrypted_password TEXT NOT NULL,
+                full_name TEXT,
+                group_name TEXT,
+                schedule_url TEXT,
+                calendar_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+                discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS moodle_schedules (
+                telegram_id BIGINT PRIMARY KEY
+                    REFERENCES users(telegram_id) ON DELETE CASCADE,
+                events JSONB NOT NULL,
+                fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+
     print("PostgreSQL bilan aloqa o'rnatildi!")
 
 
@@ -322,9 +347,12 @@ async def get_notification_targets():
             SELECT u.telegram_id, u.language, u.reminders_enabled,
                    u.remind_minutes, u.morning_digest
             FROM users u
-            JOIN student_credentials c ON c.telegram_id = u.telegram_id
             WHERE u.status = 'approved'
               AND (u.reminders_enabled OR u.morning_digest)
+              AND (
+                  EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
+                  OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)
+              )
         """)
 
 
@@ -364,26 +392,192 @@ async def cleanup_notifications(days=7):
 # ==========================================
 
 async def delete_student_data(telegram_id):
-    """Login/parol, saqlangan jadval va eslatma tarixini to'liq o'chiradi."""
+    """IKKALA universitet: login/parol, saqlangan jadval va eslatma tarixini to'liq o'chiradi."""
 
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await conn.execute(
-                "DELETE FROM student_credentials WHERE telegram_id = $1",
-                telegram_id
-            )
-            await conn.execute(
-                "DELETE FROM student_schedules WHERE telegram_id = $1",
-                telegram_id
-            )
-            await conn.execute(
-                "DELETE FROM sent_notifications WHERE telegram_id = $1",
-                telegram_id
-            )
+            for table in (
+                "student_credentials", "student_schedules",
+                "moodle_accounts", "moodle_schedules", "sent_notifications",
+            ):
+                await conn.execute(
+                    f"DELETE FROM {table} WHERE telegram_id = $1", telegram_id
+                )
             await conn.execute(
                 "UPDATE users SET portal_first_name = NULL WHERE telegram_id = $1",
                 telegram_id
             )
+
+
+async def delete_kiu_data(telegram_id):
+    """Faqat birinchi universitet (uz.do-kazankiu.ru): login/parol va jadval."""
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "DELETE FROM student_credentials WHERE telegram_id = $1", telegram_id
+            )
+            await conn.execute(
+                "DELETE FROM student_schedules WHERE telegram_id = $1", telegram_id
+            )
+
+            # Ikkinchi universitet ulangan bo'lsa, ism o'shandan qoladi
+            has_moodle = await conn.fetchval(
+                "SELECT 1 FROM moodle_accounts WHERE telegram_id = $1", telegram_id
+            )
+
+            if not has_moodle:
+                await conn.execute(
+                    "UPDATE users SET portal_first_name = NULL WHERE telegram_id = $1",
+                    telegram_id
+                )
+
+
+async def delete_moodle_data(telegram_id):
+    """Faqat ikkinchi universitet (do-kazankiu.ru): login/parol va jadval."""
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "DELETE FROM moodle_accounts WHERE telegram_id = $1", telegram_id
+            )
+            await conn.execute(
+                "DELETE FROM moodle_schedules WHERE telegram_id = $1", telegram_id
+            )
+
+
+# ==========================================
+# IKKINCHI UNIVERSITET (Moodle + Google Calendar)
+# ==========================================
+
+async def save_moodle_account(
+    telegram_id, username, password, full_name, group_name, schedule_url, calendar_ids
+):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO moodle_accounts (
+                telegram_id, encrypted_username, encrypted_password, full_name,
+                group_name, schedule_url, calendar_ids, discovered_at, updated_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW(), NOW())
+            ON CONFLICT (telegram_id)
+            DO UPDATE SET
+                encrypted_username = EXCLUDED.encrypted_username,
+                encrypted_password = EXCLUDED.encrypted_password,
+                full_name = EXCLUDED.full_name,
+                group_name = EXCLUDED.group_name,
+                schedule_url = EXCLUDED.schedule_url,
+                calendar_ids = EXCLUDED.calendar_ids,
+                discovered_at = NOW(),
+                updated_at = NOW()
+        """,
+            telegram_id,
+            encrypt_text(username),
+            encrypt_text(password),
+            full_name,
+            group_name,
+            schedule_url,
+            json.dumps(list(calendar_ids)),
+        )
+
+
+async def update_moodle_discovery(telegram_id, group_name, schedule_url, calendar_ids):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            UPDATE moodle_accounts
+            SET group_name = $2, schedule_url = $3, calendar_ids = $4::jsonb,
+                discovered_at = NOW(), updated_at = NOW()
+            WHERE telegram_id = $1
+        """, telegram_id, group_name, schedule_url, json.dumps(list(calendar_ids)))
+
+
+async def touch_moodle_discovery(telegram_id):
+    """Qayta tekshirish muvaffaqiyatsiz bo'lsa ham, keyingi urinish ertaga bo'lsin."""
+
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE moodle_accounts SET discovered_at = NOW() WHERE telegram_id = $1",
+            telegram_id
+        )
+
+
+def _json_list(value):
+    if isinstance(value, str):
+        value = json.loads(value)
+
+    return list(value or [])
+
+
+async def get_moodle_account(telegram_id, with_credentials=False):
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT encrypted_username, encrypted_password, full_name, group_name,
+                   schedule_url, calendar_ids, discovered_at
+            FROM moodle_accounts
+            WHERE telegram_id = $1
+        """, telegram_id)
+
+    if not row:
+        return None
+
+    account = {
+        "full_name": row["full_name"],
+        "group_name": row["group_name"],
+        "schedule_url": row["schedule_url"],
+        "calendar_ids": _json_list(row["calendar_ids"]),
+        "discovered_at": row["discovered_at"],
+    }
+
+    if with_credentials:
+        account["username"] = decrypt_text(row["encrypted_username"])
+        account["password"] = decrypt_text(row["encrypted_password"])
+
+    return account
+
+
+async def save_moodle_events(telegram_id, events):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO moodle_schedules (telegram_id, events, fetched_at)
+            VALUES ($1, $2::jsonb, NOW())
+            ON CONFLICT (telegram_id)
+            DO UPDATE SET events = EXCLUDED.events, fetched_at = NOW()
+        """, telegram_id, json.dumps(events, ensure_ascii=False))
+
+
+async def get_moodle_events(telegram_id):
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT events, fetched_at FROM moodle_schedules WHERE telegram_id = $1",
+            telegram_id
+        )
+
+    if not row:
+        return None
+
+    return {"events": _json_list(row["events"]), "fetched_at": row["fetched_at"]}
+
+
+async def has_kiu_account(telegram_id):
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval(
+            "SELECT 1 FROM student_credentials WHERE telegram_id = $1", telegram_id
+        ))
+
+
+async def has_moodle_account(telegram_id):
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval(
+            "SELECT 1 FROM moodle_accounts WHERE telegram_id = $1", telegram_id
+        ))
+
+
+async def has_any_account(telegram_id):
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval("""
+            SELECT EXISTS (SELECT 1 FROM student_credentials WHERE telegram_id = $1)
+                OR EXISTS (SELECT 1 FROM moodle_accounts WHERE telegram_id = $1)
+        """, telegram_id))
 
 
 # ==========================================
@@ -410,16 +604,23 @@ async def get_stats():
         connected = await conn.fetchval(
             "SELECT COUNT(*) FROM student_credentials"
         )
+        connected_moodle = await conn.fetchval(
+            "SELECT COUNT(*) FROM moodle_accounts"
+        )
         with_reminders = await conn.fetchval("""
             SELECT COUNT(*)
             FROM users u
-            JOIN student_credentials c ON c.telegram_id = u.telegram_id
             WHERE u.status = 'approved' AND u.reminders_enabled
+              AND (
+                  EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
+                  OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)
+              )
         """)
 
     return {
         "by_status": {row["status"]: row["n"] for row in by_status},
         "connected": connected,
+        "connected_moodle": connected_moodle,
         "with_reminders": with_reminders,
     }
 
@@ -463,7 +664,23 @@ async def rotate_all_credentials():
                 rotate_text(row["encrypted_password"])
             )
 
-    return len(rows)
+        moodle_rows = await conn.fetch("""
+            SELECT telegram_id, encrypted_username, encrypted_password
+            FROM moodle_accounts
+        """)
+
+        for row in moodle_rows:
+            await conn.execute("""
+                UPDATE moodle_accounts
+                SET encrypted_username = $2, encrypted_password = $3
+                WHERE telegram_id = $1
+            """,
+                row["telegram_id"],
+                rotate_text(row["encrypted_username"]),
+                rotate_text(row["encrypted_password"])
+            )
+
+    return len(rows) + len(moodle_rows)
 
 
 print("database.py yuklandi")

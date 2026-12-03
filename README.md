@@ -1,7 +1,31 @@
 # Qozon Islom Universiteti — dars eslatmalari boti
 
-Bot talabaning universitet portalidagi dars jadvalini o'qiydi, dars boshlanishidan oldin
-Meet havolasi bilan eslatma yuboradi.
+Bot talabaning **ikki universitet** saytidagi dars jadvalini o'qiydi va dars boshlanishidan oldin
+eslatma yuboradi:
+
+| | Sayt | Jadval qayerdan olinadi |
+|---|---|---|
+| 1️⃣ | `uz.do-kazankiu.ru` | Portaldagi «Dars jadvali» sahifasi (davomat + Meet tugmasi) |
+| 2️⃣ | `do-kazankiu.ru` (Moodle) | Guruh sahifasidagi Google Calendar (`.ics` lentasi) |
+
+Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darslar bitta jadvalda
+(kun va vaqt bo'yicha) ko'rsatiladi, har bir darsda `🏫 sayt` belgisi bo'ladi.
+
+### Ikkinchi sayt (do-kazankiu.ru) qanday o'qiladi
+1. `/login/index.php` — yashirin `logintoken` olinadi, login-parol yuboriladi.
+2. `/my/` — «Группа 3260» kabi kurs topiladi (topilmasa «Мои курсы» va Moodle AJAX orqali).
+3. Guruh sahifasi → «Расписание онлайн занятий...» → Google Calendar `<iframe>`.
+   `src=` parametri base64 ko'rinishidagi kalendar ID'si; bayramlar kalendari tashlab yuboriladi.
+4. Darslar ochiq kalendar lentasidan olinadi:
+   `https://calendar.google.com/calendar/ical/<ID>/public/basic.ics` (login kerak emas).
+   Takrorlanuvchi darslar, bekor qilingan va ko'chirilgan darslar hisobga olinadi,
+   Moskva vaqti Toshkent vaqtiga o'giriladi. Fan nomi va ustoz ismi sarlavhadan
+   («Фан - Иванов И.И.», «Фан (Иванов Иван)») yoki tavsifdagi «Преподаватель: ...» qatoridan ajratiladi.
+5. Saytga login bilan faqat ulanishda va kuniga bir marta (guruh/kalendar almashganini bilish uchun)
+   kiriladi; kalendar esa har ~60 daqiqada o'qiladi.
+
+Ikkinchi saytda davomat qanday belgilanishi noma'lum, shuning uchun standart holatda bot u yerdagi
+darslar uchun Meet havolasini bermaydi — «Saytdagi jadval» tugmasi guruhning jadval sahifasini ochadi.
 
 ## Imkoniyatlar
 - 📅 Bugungi darslar, ⏭ ertangi darslar, 📚 haftalik jadval (`/today`, `/tomorrow`, `/week`)
@@ -11,7 +35,7 @@ Meet havolasi bilan eslatma yuboradi.
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
 - 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
-- 🔐 «Tizimga kirish/chiqish» tugmasi: ulanmagan bo'lsa login-parol so'raydi, ulangan bo'lsa portal ismi bilan holatni va «Tizimdan chiqish» tugmasini ko'rsatadi
+- 🔐 «Tizimga kirish/chiqish» tugmasi: ikkala sayt holatini ko'rsatadi; har biri uchun alohida «kirish» yoki «chiqish» tugmasi
 - 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
 - 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
@@ -29,6 +53,9 @@ Meet havolasi bilan eslatma yuboradi.
 | `PORTAL_HTTP` | (ixtiyoriy) `0` — HTTP-kirishni o'chirib, faqat Chromium ishlatadi |
 | `LOGIN_IMAGE_PATH` | (ixtiyoriy) kirish rasmi yo'li. Standart: `reply_images.webp` (yoki `.jpg/.png`) — `main.py` bilan bir papkada |
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
+| `MOODLE_BASE_URL` | (ixtiyoriy) ikkinchi sayt manzili, standart `https://do-kazankiu.ru` |
+| `MOODLE_DIRECT_MEET` | (ixtiyoriy) `1` — ikkinchi sayt darslarida kalendardagi Meet havolasini tugma sifatida beradi |
+| `UNI1_LABEL` / `UNI2_LABEL` | (ixtiyoriy) darslardagi sayt belgisi, standart `uz.do-kazankiu.ru` / `do-kazankiu.ru` |
 
 ## Kalitni almashtirish
 1. Yangi kalit yarating: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
@@ -37,11 +64,12 @@ Meet havolasi bilan eslatma yuboradi.
 
 ## Sinov (internetsiz)
 ```
-pip install beautifulsoup4
+pip install beautifulsoup4 python-dateutil
 python tests/test_schedule.py
 python tests/test_scheduler.py
 python tests/test_portal_http.py
 python tests/test_portal_fallback.py
 python tests/test_main_handlers.py
 python tests/test_concurrency.py
+python tests/test_moodle_portal.py
 ```

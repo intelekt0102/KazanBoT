@@ -75,10 +75,53 @@ EXTRA_TEXTS = {
             "shuning uchun eslatmalar to‘xtadi.\n\n"
             "«🔐 Tizimga kirish/chiqish» tugmasi orqali tizimdan chiqib, qayta kiring."
         ),
+        "choose_uni": "🔐 Qaysi universitet saytiga kirasiz?",
+        "uni_on": "✅ ulangan",
+        "uni_off": "❌ ulanmagan",
+        "btn_login_uni": "🔐 {uni} — kirish",
+        "btn_logout_uni": "🚪 {uni} — chiqish",
+        "logout_confirm_uni": (
+            "🚪 <b>{uni}</b> saytidan chiqsangiz, shu saytning login-paroli va jadvali "
+            "bazadan o‘chiriladi.\n\nDavom etamizmi?"
+        ),
+        "logged_out_uni": "✅ <b>{uni}</b> saytidan chiqdingiz.",
+        "login_intro_moodle": (
+            "<b>do-kazankiu.ru</b> (Центр электронного обучения) saytidagi profilingizga ulanamiz. "
+            "Bot guruhingiz sahifasidagi Google kalendardan dars jadvalingizni o‘qiydi."
+        ),
+        "enter_username_moodle": "👤 do-kazankiu.ru saytidagi loginingizni kiriting (masalan: ism.familiya):",
+        "moodle_checking": "⏳ do-kazankiu.ru saytiga ulanmoqda, guruhingiz va kalendaringiz qidirilmoqda...",
+        "moodle_connected": (
+            "✅ <b>do-kazankiu.ru saytiga muvaffaqiyatli ulandingiz!</b>\n\n"
+            "👥 Guruh: <b>{group}</b>\n"
+            "📅 Shu haftada topilgan darslar: <b>{count}</b>\n\n"
+            "Endi bu saytdagi darslaringiz ham jadvalda ko‘rinadi va eslatmalar keladi."
+        ),
+        "moodle_no_group": (
+            "⚠️ Saytga kirildi, lekin profilingizda «Группа ...» bo‘limi topilmadi. "
+            "Saytda guruhingiz ko‘rinishini tekshiring yoki administratorga xabar bering."
+        ),
+        "moodle_no_calendar": (
+            "⚠️ Guruhingiz topildi, lekin «Расписание онлайн занятий» sahifasida Google kalendar "
+            "topilmadi yoki u yopiq. Iltimos, administratorga xabar bering."
+        ),
+        "wrong_credentials": "❌ Login yoki parol noto‘g‘ri. Iltimos, parolni qayta yuboring.",
+        "connect_error": (
+            "⚠️ Universitet saytiga ulanish yoki ma'lumotlarni saqlash vaqtida xatolik yuz berdi. "
+            "Iltimos, keyinroq qayta urinib ko‘ring."
+        ),
+        "auth_failed_uni1": (
+            "⚠️ <b>uz.do-kazankiu.ru</b> sayti login yoki parolingizni qabul qilmadi, shu saytdagi "
+            "darslar yangilanmayapti (do-kazankiu.ru darslari ishlashda davom etadi).\n\n"
+            "«🔐 Tizimga kirish/chiqish» orqali uz.do-kazankiu.ru dan chiqib, qayta kiring."
+        ),
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
-            "Universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
-            "havola bilan eslatma yuboradi.\n\n"
+            "Ikki universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
+            "eslatma yuboradi:\n"
+            "1️⃣ <b>uz.do-kazankiu.ru</b> — portal jadvali\n"
+            "2️⃣ <b>do-kazankiu.ru</b> — guruhingizning Google kalendari\n"
+            "Ikkala saytga ham ulansangiz, darslar bitta jadvalda ko‘rsatiladi.\n\n"
             "<b>Buyruqlar</b>\n"
             "/today — bugungi darslar\n"
             "/tomorrow — ertangi darslar\n"
@@ -162,10 +205,53 @@ EXTRA_TEXTS = {
             "⚠️ Портал не принял ваш логин или пароль, поэтому напоминания остановлены.\n\n"
             "Нажмите «🔐 Вход/выход», выйдите из системы и войдите заново."
         ),
+        "choose_uni": "🔐 На какой сайт университета вы хотите войти?",
+        "uni_on": "✅ подключён",
+        "uni_off": "❌ не подключён",
+        "btn_login_uni": "🔐 {uni} — вход",
+        "btn_logout_uni": "🚪 {uni} — выход",
+        "logout_confirm_uni": (
+            "🚪 Если выйти с сайта <b>{uni}</b>, логин, пароль и расписание этого сайта "
+            "будут удалены из базы.\n\nПродолжить?"
+        ),
+        "logged_out_uni": "✅ Вы вышли с сайта <b>{uni}</b>.",
+        "login_intro_moodle": (
+            "Подключаемся к вашему профилю на сайте <b>do-kazankiu.ru</b> (Центр электронного обучения). "
+            "Бот будет читать расписание из Google-календаря на странице вашей группы."
+        ),
+        "enter_username_moodle": "👤 Введите ваш логин на сайте do-kazankiu.ru (например: imya.familiya):",
+        "moodle_checking": "⏳ Подключение к do-kazankiu.ru, ищем вашу группу и календарь...",
+        "moodle_connected": (
+            "✅ <b>Вы успешно подключились к do-kazankiu.ru!</b>\n\n"
+            "👥 Группа: <b>{group}</b>\n"
+            "📅 Занятий на этой неделе: <b>{count}</b>\n\n"
+            "Теперь занятия с этого сайта тоже будут в расписании и в напоминаниях."
+        ),
+        "moodle_no_group": (
+            "⚠️ Вход выполнен, но в профиле не найден раздел «Группа ...». "
+            "Проверьте, видна ли ваша группа на сайте, или обратитесь к администратору."
+        ),
+        "moodle_no_calendar": (
+            "⚠️ Группа найдена, но на странице «Расписание онлайн занятий» нет Google-календаря "
+            "или он закрыт. Пожалуйста, обратитесь к администратору."
+        ),
+        "wrong_credentials": "❌ Неверный логин или пароль. Пожалуйста, отправьте пароль ещё раз.",
+        "connect_error": (
+            "⚠️ Произошла ошибка при подключении к сайту университета или сохранении данных. "
+            "Попробуйте позже."
+        ),
+        "auth_failed_uni1": (
+            "⚠️ Сайт <b>uz.do-kazankiu.ru</b> не принял ваш логин или пароль, занятия с этого сайта "
+            "не обновляются (занятия do-kazankiu.ru продолжают работать).\n\n"
+            "Через «🔐 Вход/выход» выйдите с uz.do-kazankiu.ru и войдите снова."
+        ),
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
-            "Читает ваше расписание на сайте университета и присылает напоминание "
-            "со ссылкой перед началом занятия.\n\n"
+            "Читает ваше расписание на сайтах двух университетов и присылает напоминание "
+            "перед началом занятия:\n"
+            "1️⃣ <b>uz.do-kazankiu.ru</b> — расписание портала\n"
+            "2️⃣ <b>do-kazankiu.ru</b> — Google-календарь вашей группы\n"
+            "Если подключить оба сайта, занятия показываются в одном расписании.\n\n"
             "<b>Команды</b>\n"
             "/today — занятия на сегодня\n"
             "/tomorrow — занятия на завтра\n"

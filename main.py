@@ -27,6 +27,8 @@ from service import (
     fetch_schedule_for_week,
 )
 import portal_http
+import moodle_portal
+from service import UNI1_LABEL, UNI2_LABEL
 from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
 from scheduler import reminder_loop
@@ -395,10 +397,8 @@ async def send_schedule_to_user(
     status_message = None
 
     try:
-        # Talabaning portal hisobini tekshirish
-        credentials = await database.get_student_credentials(telegram_id)
-
-        if not credentials:
+        # Talaba kamida bitta universitet saytiga ulanganmi?
+        if not await database.has_any_account(telegram_id):
             await message.answer(texts["connect_first"])
             return
 
@@ -803,17 +803,22 @@ async def start_connect_handler(
             await message.answer(LANGUAGES[lang]["need_admin_approval"])
             return
 
-    # Allaqachon ulangan bo'lsa — kirish emas, holat va "chiqish" tugmasi ko'rsatiladi
-    if await database.get_student_credentials(user_id):
-        await state.clear()
-        await send_connected_view(message, lang)
-        return
+    # Ikki universitet: har birining holati va «kirish»/«chiqish» tugmalari
+    await state.clear()
+    await send_connected_view(message, lang)
+
+
+async def begin_login(message: Message, state: FSMContext, lang: str, uni: int):
+    """Tanlangan universitet uchun login -> parol jarayonini boshlaydi."""
 
     await state.clear()
+    await state.set_state(ConnectStates.waiting_for_username)
+    await state.update_data(uni=uni)
 
-    await state.set_state(
-        ConnectStates.waiting_for_username
-    )
+    if uni == 2:
+        await message.answer(LANGUAGES[lang]["login_intro_moodle"])
+        await message.answer(LANGUAGES[lang]["enter_username_moodle"])
+        return
 
     # Avval rasm va tushuntirish, keyin email so'raladi
     await send_login_intro(message, lang)
@@ -989,6 +994,10 @@ async def receive_password_handler(
         )
         return
 
+    if data.get("uni") == 2:
+        await connect_moodle_account(message, state, user_id, lang, username, password)
+        return
+
     checking_text = (
         "⏳ Universitet saytidagi shaxsiy profilingizga ulanmoqda. Iltimos, kuting..."
         if lang == "uz"
@@ -1077,13 +1086,7 @@ async def receive_password_handler(
             user_id
         )
 
-        await status_message.edit_text(
-            "❌ Login yoki parol noto‘g‘ri. "
-            "Iltimos, parolni qayta yuboring."
-            if lang == "uz"
-            else "❌ Неверный логин или пароль. "
-                 "Пожалуйста, отправьте пароль ещё раз."
-        )
+        await status_message.edit_text(LANGUAGES[lang]["wrong_credentials"])
 
         # FSM holati saqlanadi, foydalanuvchi qayta urinishi mumkin
 
@@ -1094,14 +1097,82 @@ async def receive_password_handler(
             user_id
         )
 
-        await status_message.edit_text(
-            "⚠️ Universitet saytiga ulanish yoki ma'lumotlarni "
-            "saqlash vaqtida xatolik yuz berdi. "
-            "Iltimos, keyinroq qayta urinib ko‘ring."
-            if lang == "uz"
-            else "⚠️ Произошла ошибка при подключении к сайту университета "
-                 "или сохранении данных. Попробуйте позже."
+        await status_message.edit_text(LANGUAGES[lang]["connect_error"])
+
+
+# ==========================================
+# IKKINCHI UNIVERSITETGA ULANISH (do-kazankiu.ru)
+# ==========================================
+
+async def connect_moodle_account(message, state, user_id, lang, username, password):
+    """
+    do-kazankiu.ru: kirish -> «Группа ...» -> «Расписание онлайн занятий» -> Google Calendar.
+    Hammasi topilsa, login-parol shifrlanib, darslar bilan birga saqlanadi.
+    """
+
+    texts = LANGUAGES[lang]
+
+    status_message = await message.answer(texts["moodle_checking"])
+
+    try:
+        info, events = await moodle_portal.connect(username, password)
+
+    except moodle_portal.MoodleAuthenticationError:
+        logger.warning("do-kazankiu.ru login/parolni qabul qilmadi. ID: %s", user_id)
+        # Holat saqlanadi: foydalanuvchi parolni qayta yuborishi mumkin
+        await status_message.edit_text(texts["wrong_credentials"])
+        return
+
+    except moodle_portal.MoodleGroupNotFound:
+        logger.warning("do-kazankiu.ru: guruh topilmadi. ID: %s", user_id)
+        await state.clear()
+        await status_message.edit_text(texts["moodle_no_group"])
+        return
+
+    except moodle_portal.MoodleCalendarNotFound:
+        logger.warning("do-kazankiu.ru: Google kalendar topilmadi yoki yopiq. ID: %s", user_id)
+        await state.clear()
+        await status_message.edit_text(texts["moodle_no_calendar"])
+        return
+
+    except Exception:
+        logger.exception("do-kazankiu.ru ga ulanishda xatolik. ID: %s", user_id)
+        await status_message.edit_text(texts["connect_error"])
+        return
+
+    group_name = ", ".join(group["name"] for group in info["groups"])
+
+    try:
+        await database.save_moodle_account(
+            user_id, username, password,
+            info.get("full_name"), group_name,
+            info["schedule_url"], info["calendar_ids"],
         )
+        await database.save_moodle_events(user_id, moodle_portal.serialize_events(events))
+
+        first_name = moodle_portal.first_name_from_full(info.get("full_name"))
+
+        if first_name and not await database.get_portal_first_name(user_id):
+            await database.set_portal_first_name(user_id, first_name)
+
+    except Exception:
+        logger.exception("do-kazankiu.ru hisobini saqlashda xatolik. ID: %s", user_id)
+        await status_message.edit_text(texts["credentials_error"])
+        return
+
+    await state.clear()
+
+    this_week = sum(
+        len(day["lessons"]) for day in moodle_portal.build_week(events, lang=lang)
+    )
+
+    await status_message.edit_text(
+        texts["moodle_connected"].format(group=escape(group_name), count=this_week)
+    )
+
+    await message.answer(texts["main_menu"], reply_markup=main_keyboard(lang))
+
+    logger.info("do-kazankiu.ru hisobi ulandi (%s). Telegram ID: %s", group_name, user_id)
 
 # ==========================================
 # YANGI IMKONIYATLAR: KEYINGI DARS, SOZLAMALAR, BUYRUQLAR, ADMIN
@@ -1151,7 +1222,7 @@ async def send_tomorrow_lessons(message: Message, lang: str):
     texts = LANGUAGES[lang]
     user_id = message.from_user.id
 
-    if not await database.get_student_credentials(user_id):
+    if not await database.has_any_account(user_id):
         await message.answer(texts["connect_first"])
         return
 
@@ -1196,9 +1267,26 @@ def join_keyboard(days, lang):
     """
 
     rows = []
+    moodle_urls = []
 
     for day in days or []:
         for lesson in day.get("lessons", []):
+            if lesson.get("source") == "moodle":
+                # do-kazankiu.ru: davomat saytda — tugma saytdagi jadval sahifasini ochadi
+                url = lesson.get("portal_url")
+
+                if moodle_portal.DIRECT_MEET and lesson.get("meet_link") and lesson.get("status") != "past":
+                    title = str(lesson.get("title") or "")[:28]
+                    rows.append([InlineKeyboardButton(
+                        text=f"🎥 {lesson.get('time', '')} · {title}".strip(),
+                        url=lesson["meet_link"],
+                    )])
+
+                elif url and url not in moodle_urls:
+                    moodle_urls.append(url)
+
+                continue
+
             visit_id = lesson.get("visit_id") or lesson.get("lesson_id")
 
             if not (lesson.get("meet_link") and visit_id):
@@ -1212,6 +1300,11 @@ def join_keyboard(days, lang):
                     callback_data=f"join:{visit_id}"
                 )
             ])
+
+    for url in moodle_urls:
+        rows.append([InlineKeyboardButton(
+            text=f"{LANGUAGES[lang]['btn_portal']} ({UNI2_LABEL})", url=url
+        )])
 
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
@@ -1488,55 +1581,84 @@ async def _fetch_name_and_update(user_id, username, password, sent_message=None,
 
     if sent_message is not None:
         try:
-            await sent_message.edit_text(
-                LANGUAGES[lang]["connected_named"].format(name=escape(name)),
-                reply_markup=account_keyboard(lang)
-            )
+            text, keyboard = await accounts_view(user_id, lang)
+            await sent_message.edit_text(text, reply_markup=keyboard)
         except Exception:
             pass
 
 
-def account_keyboard(lang):
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(
-            text=LANGUAGES[lang]["btn_logout"], callback_data="acct:out"
-        )
-    ]])
+UNI_LABELS = {1: UNI1_LABEL, 2: UNI2_LABEL}
 
 
-def logout_confirm_keyboard(lang):
+def logout_confirm_keyboard(lang, uni=1):
     texts = LANGUAGES[lang]
+    suffix = "" if uni == 1 else "2"
 
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=texts["delete_yes"], callback_data="acct:outyes"),
+        InlineKeyboardButton(text=texts["delete_yes"], callback_data=f"acct:out{suffix}yes"),
         InlineKeyboardButton(text=texts["delete_no"], callback_data="acct:outno"),
     ]])
 
 
-async def connected_text(user_id, lang):
-    """Faqat bazadagi ism bilan (portalga bormaydi, kutdirmaydi)."""
+async def accounts_view(user_id, lang):
+    """
+    Ikki universitet holati (faqat bazadan — saytga bormaydi, kutdirmaydi):
+    ulangan bo'lsa «chiqish», ulanmagan bo'lsa «kirish» tugmasi.
+    """
 
     texts = LANGUAGES[lang]
 
+    kiu = await database.has_kiu_account(user_id)
+    moodle = await database.get_moodle_account(user_id)
     name = await database.get_portal_first_name(user_id)
 
-    if name:
-        return texts["connected_named"].format(name=escape(name))
+    if kiu or moodle:
+        head = (
+            texts["connected_named"].format(name=escape(name))
+            if name else texts["connected_noname"]
+        )
+    else:
+        head = texts["choose_uni"]
 
-    return texts["connected_noname"]
+    moodle_status = texts["uni_on"] if moodle else texts["uni_off"]
+
+    if moodle and moodle.get("group_name"):
+        moodle_status += f" ({escape(moodle['group_name'])})"
+
+    lines = [
+        head,
+        "",
+        f"1️⃣ <b>{UNI1_LABEL}</b> — {texts['uni_on'] if kiu else texts['uni_off']}",
+        f"2️⃣ <b>{UNI2_LABEL}</b> — {moodle_status}",
+    ]
+
+    def button(uni, connected):
+        key = "btn_logout_uni" if connected else "btn_login_uni"
+        action = ("out" if connected else "in") + ("" if uni == 1 else "2")
+
+        return [InlineKeyboardButton(
+            text=texts[key].format(uni=UNI_LABELS[uni]), callback_data=f"acct:{action}"
+        )]
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[button(1, kiu), button(2, bool(moodle))])
+
+    return "\n".join(lines), keyboard
+
+
+async def connected_text(user_id, lang):
+    return (await accounts_view(user_id, lang))[0]
 
 
 async def send_connected_view(message: Message, lang: str):
-    """Foydalanuvchi allaqachon ulangan: ism + «Tizimdan chiqish» tugmasi."""
+    """Ikki universitet holati + har biri uchun «kirish»/«chiqish» tugmasi."""
 
     user_id = message.from_user.id
 
     name = await database.get_portal_first_name(user_id)
 
-    sent = await message.answer(
-        await connected_text(user_id, lang),
-        reply_markup=account_keyboard(lang)
-    )
+    text, keyboard = await accounts_view(user_id, lang)
+
+    sent = await message.answer(text, reply_markup=keyboard)
 
     # Ism hali saqlanmagan bo'lsa, javobni kutdirmasdan fonda olamiz va xabarni yangilaymiz
     if not name:
@@ -1550,7 +1672,7 @@ async def send_connected_view(message: Message, lang: str):
 
 
 @dp.callback_query(F.data.startswith("acct:"))
-async def account_callback(callback: CallbackQuery):
+async def account_callback(callback: CallbackQuery, state: FSMContext = None):
     user_id = callback.from_user.id
 
     if user_id != OWNER_ID and not await database.is_approved(user_id):
@@ -1566,20 +1688,38 @@ async def account_callback(callback: CallbackQuery):
 
     action = callback.data.split(":")[1]
 
+    async def show_view(prefix=""):
+        text, keyboard = await accounts_view(user_id, lang)
+        await edit_or_send(callback, f"{prefix}\n\n{text}" if prefix else text, keyboard)
+
     try:
-        if action == "out":
-            await edit_or_send(callback, texts["logout_confirm"], logout_confirm_keyboard(lang))
+        if action in ("in", "in2"):
+            uni = 2 if action == "in2" else 1
+            target = callback.message if getattr(callback, "message", None) else None
 
-        elif action == "outyes":
-            await database.delete_student_data(user_id)
-            await edit_or_send(callback, texts["logged_out"])
+            if state is None or target is None or not hasattr(target, "answer"):
+                await bot.send_message(user_id, texts["generic_error"])
+            else:
+                await begin_login(target, state, lang, uni)
 
-        elif action == "outno":
+        elif action in ("out", "out2"):
+            uni = 2 if action == "out2" else 1
             await edit_or_send(
                 callback,
-                await connected_text(user_id, lang),
-                account_keyboard(lang)
+                texts["logout_confirm_uni"].format(uni=UNI_LABELS[uni]),
+                logout_confirm_keyboard(lang, uni)
             )
+
+        elif action == "outyes":
+            await database.delete_kiu_data(user_id)
+            await show_view(texts["logged_out_uni"].format(uni=UNI1_LABEL))
+
+        elif action == "out2yes":
+            await database.delete_moodle_data(user_id)
+            await show_view(texts["logged_out_uni"].format(uni=UNI2_LABEL))
+
+        elif action == "outno":
+            await show_view()
 
     except Exception:
         logger.exception("Tizimdan chiqish tugmasida xatolik. Foydalanuvchi: %s, amal: %s", user_id, action)
@@ -1624,7 +1764,11 @@ async def join_callback(callback: CallbackQuery):
 
     for day in (cached["data"] if cached else []):
         for item in day.get("lessons", []):
-            if str(item.get("visit_id") or item.get("lesson_id")) == visit_id and item.get("meet_link"):
+            if (
+                item.get("source") != "moodle"
+                and str(item.get("visit_id") or item.get("lesson_id")) == visit_id
+                and item.get("meet_link")
+            ):
                 lesson = item
 
     credentials = await database.get_student_credentials(user_id)
@@ -1683,7 +1827,8 @@ async def stats_command(message: Message):
         f"⏳ Kutilmoqda: {by_status.get('pending', 0)}\n"
         f"❌ Rad etilganlar: {by_status.get('rejected', 0)}\n"
         f"🚫 Bloklanganlar: {by_status.get('blocked', 0)}\n\n"
-        f"🔐 Saytga ulanganlar: {stats['connected']}\n"
+        f"🔐 {UNI1_LABEL} ga ulanganlar: {stats['connected']}\n"
+        f"🔐 {UNI2_LABEL} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
         f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
     )
 

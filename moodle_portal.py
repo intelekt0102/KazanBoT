@@ -1,0 +1,1032 @@
+"""
+Ikkinchi universitet: https://do-kazankiu.ru (Moodle + Google Calendar).
+
+Birinchi saytdan (uz.do-kazankiu.ru) butunlay farq qiladi:
+1. Kirish: /login/index.php. Formada yashirin «logintoken» bor, shuning uchun avval
+   sahifa ochiladi, token olinadi, keyin login-parol yuboriladi (CAPTCHA yo'q).
+2. Guruh: /my/ sahifasidagi «Группа 3260» kabi kurs (course/view.php?id=...).
+3. Jadval: guruh kursidagi «Расписание онлайн занятий...» sahifasi ichida
+   Google Calendar <iframe> bor. Uning «src=» parametrlari — kalendar ID'lari (base64).
+4. Darslar: ochiq Google Calendar'ning .ics lentasidan olinadi
+   (https://calendar.google.com/calendar/ical/<ID>/public/basic.ics).
+   Lentani o'qish uchun login kerak emas, shuning uchun saytga faqat kalendar ID'sini
+   topish uchun kiriladi (ulanishda va kuniga bir marta).
+
+Brauzer (Playwright) kerak emas: hammasi oddiy HTTP so'rovlar bilan.
+"""
+
+import os
+import re
+import json
+import base64
+import asyncio
+import hashlib
+import logging
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, date, time as dtime, timedelta, timezone
+from http.cookiejar import CookieJar
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from bs4 import BeautifulSoup
+from dateutil.rrule import rrulestr
+
+from schedule import TZ, DAY_DISPLAY
+
+logger = logging.getLogger(__name__)
+
+BASE_URL = os.getenv("MOODLE_BASE_URL", "https://do-kazankiu.ru").rstrip("/")
+TIMEOUT = 20
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+)
+
+# Kalendar vaqti ko'rsatilmagan bo'lsa (Moodle sayti Moskva vaqtida ishlaydi)
+DEFAULT_CALENDAR_TZ = "Europe/Moscow"
+
+# Davomat mexanizmi noma'lum: standart holatda Meet havolasi botda berilmaydi,
+# talaba saytdagi jadval sahifasiga yo'naltiriladi. MOODLE_DIRECT_MEET=1 bo'lsa,
+# eslatmada to'g'ridan-to'g'ri «Darsga kirish» tugmasi chiqadi.
+DIRECT_MEET = os.getenv("MOODLE_DIRECT_MEET", "0") == "1"
+
+GROUP_RE = re.compile(r"(Групп[аы]|Guruh|Group)\s*№?\s*(\d+)", re.IGNORECASE)
+SCHEDULE_LINK_RE = re.compile(r"Расписани|jadval|schedule", re.IGNORECASE)
+CALENDAR_URL_RE = re.compile(
+    r"https?://(?:www\.)?calendar\.google\.com/calendar/[^\s\"'<>]*", re.IGNORECASE
+)
+MEET_RE = re.compile(r"https?://meet\.google\.com/[a-z0-9\-]+", re.IGNORECASE)
+ANY_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+
+
+# ==========================================
+# 1. XATOLIKLAR
+# ==========================================
+
+class MoodleError(Exception):
+    """Sayt bilan ishlashda umumiy xato (tarmoq, tuzilish o'zgargan va h.k.)."""
+
+
+class MoodleAuthenticationError(MoodleError):
+    """Sayt login yoki parolni qabul qilmadi."""
+
+
+class MoodleGroupNotFound(MoodleError):
+    """Hisobda «Группа ...» kursi topilmadi."""
+
+
+class MoodleCalendarNotFound(MoodleError):
+    """Guruh sahifasida Google Calendar topilmadi yoki u yopiq."""
+
+
+# ==========================================
+# 2. HTTP YORDAMCHILARI
+# ==========================================
+
+def _new_opener():
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(CookieJar())
+    )
+    opener.addheaders = [
+        ("User-Agent", USER_AGENT),
+        ("Accept-Language", "ru,uz;q=0.8,en;q=0.5"),
+    ]
+    return opener
+
+
+def _open(opener, url, data=None, headers=None):
+    request = urllib.request.Request(url, data=data, headers=headers or {})
+
+    try:
+        with opener.open(request, timeout=TIMEOUT) as response:
+            charset = response.headers.get_content_charset() or "utf-8"
+            return response.read().decode(charset, errors="replace")
+
+    except urllib.error.HTTPError:
+        raise
+
+    except (urllib.error.URLError, OSError, TimeoutError) as error:
+        raise MoodleError(f"Tarmoq xatosi ({url}): {error}") from error
+
+
+def _soup(html):
+    return BeautifulSoup(html or "", "html.parser")
+
+
+# ==========================================
+# 3. KIRISH (LOGIN)
+# ==========================================
+
+def login_url():
+    return f"{BASE_URL}/login/index.php"
+
+
+def is_logged_in(html):
+    """Kirilgan sahifada «Выход» havolasi (logout.php?sesskey=...) bo'ladi."""
+
+    if "login/logout.php?sesskey=" in (html or ""):
+        return True
+
+    body = _soup(html).body
+
+    if body is None:
+        return False
+
+    classes = body.get("class") or []
+
+    return "notloggedin" not in classes and "path-login" not in classes and bool(classes)
+
+
+def parse_login_form(html):
+    """Login formasidagi barcha yashirin maydonlar (logintoken, anchor ...)."""
+
+    form = _soup(html).select_one("form#login") or _soup(html).select_one("form.login-form")
+
+    if form is None:
+        raise MoodleError("Login formasi topilmadi.")
+
+    fields = {}
+
+    for field in form.select("input[type=hidden][name]"):
+        fields[field["name"]] = field.get("value", "")
+
+    action = urllib.parse.urljoin(login_url(), form.get("action") or login_url())
+
+    return action, fields
+
+
+def has_login_error(html):
+    soup = _soup(html)
+
+    return bool(
+        soup.select_one("#loginerrormessage")
+        or soup.select_one(".loginerrors")
+        or (soup.select_one("form#login") and soup.select_one(".alert-danger"))
+    )
+
+
+def login(opener, username, password):
+    """Saytga kiradi. Kirgandan keyingi sahifa HTML'ini qaytaradi (odatda /my/)."""
+
+    login_html = _open(opener, login_url())
+
+    if is_logged_in(login_html):
+        return login_html
+
+    action, fields = parse_login_form(login_html)
+
+    fields["username"] = username
+    fields["password"] = password
+
+    try:
+        html = _open(
+            opener,
+            action,
+            data=urllib.parse.urlencode(fields).encode("utf-8"),
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Referer": login_url(),
+                "Origin": BASE_URL,
+            },
+        )
+    except urllib.error.HTTPError as error:
+        raise MoodleError(f"Login so'rovi xatosi: HTTP {error.code}") from error
+
+    if is_logged_in(html):
+        return html
+
+    if has_login_error(html) or _soup(html).select_one("form#login"):
+        raise MoodleAuthenticationError("Sayt login yoki parolni qabul qilmadi.")
+
+    raise MoodleError("Kirishdan keyin kutilmagan sahifa ochildi.")
+
+
+def parse_full_name(html):
+    """«Вы зашли под именем <a>Мирзабек Аллаёр угли Якубов</a>»."""
+
+    soup = _soup(html)
+
+    for selector in (
+        ".logininfo a[href*='user/profile.php']",
+        ".usermenu .usertext",
+        ".userbutton .usertext",
+    ):
+        element = soup.select_one(selector)
+
+        if element:
+            text = element.get_text(" ", strip=True)
+
+            if text:
+                return text
+
+    return None
+
+
+def first_name_from_full(full_name):
+    words = (full_name or "").split()
+
+    return words[0] if words else None
+
+
+def parse_sesskey(html):
+    match = re.search(r'"sesskey"\s*:\s*"([^"]+)"', html or "")
+
+    return match.group(1) if match else None
+
+
+# ==========================================
+# 4. GURUH VA JADVAL SAHIFASINI TOPISH
+# ==========================================
+
+def _course_id(href):
+    match = re.search(r"course/view\.php\?id=(\d+)", href or "")
+
+    return int(match.group(1)) if match else None
+
+
+def find_group_courses(html):
+    """HTML ichidagi «Группа 3260» kurslari: [{"id", "name"}] (takrorlarsiz)."""
+
+    result = {}
+
+    for link in _soup(html).select("a[href*='course/view.php?id=']"):
+        course_id = _course_id(link.get("href"))
+        name = " ".join(link.get_text(" ", strip=True).split())
+
+        if course_id is None or not GROUP_RE.search(name):
+            continue
+
+        match = GROUP_RE.search(name)
+        result.setdefault(course_id, {"id": course_id, "name": f"{match.group(1)} {match.group(2)}"})
+
+    return list(result.values())
+
+
+def group_courses_from_ajax(payload):
+    """Moodle AJAX javobidan (core_course_get_enrolled_courses_by_timeline_classification) guruhlar."""
+
+    result = []
+
+    try:
+        courses = payload[0]["data"]["courses"]
+    except (KeyError, IndexError, TypeError):
+        return result
+
+    for course in courses:
+        name = str(course.get("fullname") or course.get("shortname") or "")
+        match = GROUP_RE.search(name)
+
+        if match and course.get("id"):
+            result.append({"id": int(course["id"]), "name": f"{match.group(1)} {match.group(2)}"})
+
+    return result
+
+
+def _ajax_group_courses(opener, sesskey):
+    body = json.dumps([{
+        "index": 0,
+        "methodname": "core_course_get_enrolled_courses_by_timeline_classification",
+        "args": {"offset": 0, "limit": 0, "classification": "all", "sort": "fullname"},
+    }]).encode("utf-8")
+
+    url = (
+        f"{BASE_URL}/lib/ajax/service.php?sesskey={urllib.parse.quote(sesskey)}"
+        "&info=core_course_get_enrolled_courses_by_timeline_classification"
+    )
+
+    try:
+        raw = _open(opener, url, data=body, headers={"Content-Type": "application/json"})
+        return group_courses_from_ajax(json.loads(raw))
+
+    except (urllib.error.HTTPError, MoodleError, ValueError) as error:
+        logger.info("Moodle AJAX orqali kurslarni olib bo'lmadi: %s", error)
+        return []
+
+
+def schedule_page_links(course_html):
+    """Guruh sahifasidagi «Расписание онлайн занятий...» havolalari (avval mos keladiganlari)."""
+
+    matching, others = [], []
+
+    for link in _soup(course_html).select("a[href*='mod/page/view.php']"):
+        href = urllib.parse.urljoin(BASE_URL + "/", link["href"].split("#")[0])
+        text = link.get_text(" ", strip=True)
+
+        bucket = matching if SCHEDULE_LINK_RE.search(text) else others
+
+        if href not in matching and href not in others:
+            bucket.append(href)
+
+    return matching + others
+
+
+def _decode_calendar_id(value):
+    value = urllib.parse.unquote(value or "").strip()
+
+    if not value:
+        return None
+
+    if "@" in value:
+        return value
+
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except (ValueError, UnicodeError):
+        return None
+
+    return decoded if "@" in decoded else None
+
+
+def _is_holiday_calendar(calendar_id):
+    return "#holiday@" in calendar_id or calendar_id.endswith("holiday.calendar.google.com")
+
+
+def extract_calendar_ids(html):
+    """
+    Sahifadagi Google Calendar ID'lari (iframe src, havola yoki matn ichidan).
+    Bayramlar kalendari (ru.russian#holiday@...) tashlab yuboriladi.
+    """
+
+    urls = []
+    soup = _soup(html)
+
+    for element in soup.select("iframe[src], a[href]"):
+        url = element.get("src") or element.get("href") or ""
+
+        if "calendar.google.com" in url:
+            urls.append(url)
+
+    # Matn ko'rinishida (masalan, &amp; bilan) yozilgan havolalar ham
+    urls.extend(CALENDAR_URL_RE.findall((html or "").replace("&amp;", "&")))
+
+    ids = []
+
+    for url in urls:
+        parsed = urllib.parse.urlparse(url.replace("&amp;", "&"))
+        query = urllib.parse.parse_qs(parsed.query)
+
+        candidates = query.get("src", []) + query.get("cid", [])
+
+        # .../calendar/ical/<ID>/public/basic.ics
+        match = re.search(r"/calendar/ical/([^/]+)/", parsed.path)
+
+        if match:
+            candidates.append(match.group(1))
+
+        for candidate in candidates:
+            calendar_id = _decode_calendar_id(candidate)
+
+            if calendar_id and not _is_holiday_calendar(calendar_id) and calendar_id not in ids:
+                ids.append(calendar_id)
+
+    return ids
+
+
+def discover_sync(username, password):
+    """
+    Saytga kiradi, guruh(lar)ni va jadval kalendarini topadi.
+    Qaytaradi: {"full_name", "groups": [...], "calendar_ids": [...], "schedule_url"}.
+    """
+
+    opener = _new_opener()
+    home_html = login(opener, username, password)
+
+    full_name = parse_full_name(home_html)
+
+    # 1) /my/ sahifasi, 2) «Мои курсы», 3) AJAX (blok JavaScript bilan yuklansa)
+    groups = find_group_courses(home_html)
+
+    if not groups:
+        try:
+            courses_html = _open(opener, f"{BASE_URL}/my/courses.php")
+            groups = find_group_courses(courses_html)
+            full_name = full_name or parse_full_name(courses_html)
+            sesskey = parse_sesskey(courses_html) or parse_sesskey(home_html)
+        except (urllib.error.HTTPError, MoodleError):
+            sesskey = parse_sesskey(home_html)
+
+        if not groups and sesskey:
+            groups = _ajax_group_courses(opener, sesskey)
+
+    if not groups:
+        raise MoodleGroupNotFound("Hisobda «Группа ...» kursi topilmadi.")
+
+    calendar_ids, schedule_url = [], None
+
+    for group in groups:
+        course_url = f"{BASE_URL}/course/view.php?id={group['id']}"
+
+        try:
+            course_html = _open(opener, course_url)
+        except urllib.error.HTTPError as error:
+            logger.info("Guruh sahifasi ochilmadi (%s): %s", course_url, error)
+            continue
+
+        found = extract_calendar_ids(course_html)
+        page_url = course_url if found else None
+
+        if not found:
+            for link in schedule_page_links(course_html)[:5]:
+                try:
+                    page_html = _open(opener, link)
+                except urllib.error.HTTPError:
+                    continue
+
+                found = extract_calendar_ids(page_html)
+
+                if found:
+                    page_url = link
+                    break
+
+        group["schedule_url"] = page_url
+
+        for calendar_id in found:
+            if calendar_id not in calendar_ids:
+                calendar_ids.append(calendar_id)
+
+        schedule_url = schedule_url or page_url
+
+    if not calendar_ids:
+        raise MoodleCalendarNotFound("Guruh sahifasida Google Calendar topilmadi.")
+
+    return {
+        "full_name": full_name,
+        "groups": groups,
+        "calendar_ids": calendar_ids,
+        "schedule_url": schedule_url or f"{BASE_URL}/my/",
+    }
+
+
+# ==========================================
+# 5. GOOGLE CALENDAR (.ics) NI O'QISH
+# ==========================================
+
+def ics_url(calendar_id):
+    return (
+        "https://calendar.google.com/calendar/ical/"
+        f"{urllib.parse.quote(calendar_id, safe='@')}/public/basic.ics"
+    )
+
+
+def fetch_ics_sync(calendar_id):
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", USER_AGENT)]
+
+    try:
+        return _open(opener, ics_url(calendar_id))
+
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403, 404):
+            raise MoodleCalendarNotFound(
+                f"Kalendar ochiq emas yoki o'chirilgan (HTTP {error.code})."
+            ) from error
+
+        raise MoodleError(f"Kalendarni olishda xato: HTTP {error.code}") from error
+
+
+def _unfold(text):
+    lines = []
+
+    for raw in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw[:1] in (" ", "\t") and lines:
+            lines[-1] += raw[1:]
+        elif raw:
+            lines.append(raw)
+
+    return lines
+
+
+def _parse_line(line):
+    """'DTSTART;TZID=Europe/Moscow:20261201T183000' -> ('DTSTART', {'TZID': ...}, '2026...')."""
+
+    in_quotes = False
+    split_at = None
+
+    for index, char in enumerate(line):
+        if char == '"':
+            in_quotes = not in_quotes
+        elif char == ":" and not in_quotes:
+            split_at = index
+            break
+
+    if split_at is None:
+        return None, {}, ""
+
+    head, value = line[:split_at], line[split_at + 1:]
+    parts = head.split(";")
+    params = {}
+
+    for part in parts[1:]:
+        key, _, param_value = part.partition("=")
+        params[key.upper()] = param_value.strip('"')
+
+    return parts[0].upper(), params, value
+
+
+def _unescape(value):
+    return (
+        value.replace("\\n", "\n").replace("\\N", "\n")
+        .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    )
+
+
+def _zone(name, fallback):
+    if not name:
+        return fallback
+
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return fallback
+
+
+def _parse_dt(value, params, default_tz):
+    """Qaytaradi: (aware datetime yoki date, all_day)."""
+
+    value = value.strip()
+
+    if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
+        return datetime.strptime(value[:8], "%Y%m%d").date(), True
+
+    if value.endswith("Z"):
+        return datetime.strptime(value[:-1], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc), False
+
+    naive = datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+
+    return naive.replace(tzinfo=_zone(params.get("TZID"), default_tz)), False
+
+
+_DURATION_RE = re.compile(
+    r"^(?P<sign>[+-])?P(?:(?P<w>\d+)W)?(?:(?P<d>\d+)D)?"
+    r"(?:T(?:(?P<h>\d+)H)?(?:(?P<m>\d+)M)?(?:(?P<s>\d+)S)?)?$"
+)
+
+
+def _parse_duration(value):
+    match = _DURATION_RE.match((value or "").strip())
+
+    if not match:
+        return None
+
+    delta = timedelta(
+        weeks=int(match.group("w") or 0), days=int(match.group("d") or 0),
+        hours=int(match.group("h") or 0), minutes=int(match.group("m") or 0),
+        seconds=int(match.group("s") or 0),
+    )
+
+    return -delta if match.group("sign") == "-" else delta
+
+
+def _fix_rrule(rule, event_tz):
+    """
+    dateutil talabi: DTSTART vaqt mintaqali bo'lsa, UNTIL UTC (…Z) bo'lishi kerak.
+    Google ba'zan UNTIL'ni sana (20261231) yoki mahalliy vaqt bilan yozadi — tuzatamiz.
+    """
+
+    parts = []
+
+    for part in rule.split(";"):
+        key, _, value = part.partition("=")
+
+        if key.upper() == "UNTIL":
+            if re.fullmatch(r"\d{8}", value):
+                local = datetime.combine(
+                    datetime.strptime(value, "%Y%m%d").date(), dtime(23, 59, 59), event_tz
+                )
+                value = local.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+            elif not value.endswith("Z"):
+                local = datetime.strptime(value[:15], "%Y%m%dT%H%M%S").replace(tzinfo=event_tz)
+                value = local.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+        parts.append(f"{key}={value}" if value else key)
+
+    return ";".join(parts)
+
+
+def _read_events(text):
+    """VEVENT bloklari: har biri {nom: [(params, qiymat), ...]}."""
+
+    calendar_tz_name = None
+    events, current, depth = [], None, 0
+
+    for line in _unfold(text):
+        name, params, value = _parse_line(line)
+
+        if name == "X-WR-TIMEZONE" and current is None:
+            calendar_tz_name = value.strip()
+
+        elif name == "BEGIN":
+            if value.upper() == "VEVENT" and current is None:
+                current, depth = {}, 0
+            elif current is not None:
+                depth += 1
+
+        elif name == "END":
+            if current is not None and value.upper() == "VEVENT" and depth == 0:
+                events.append(current)
+                current = None
+            elif current is not None:
+                depth -= 1
+
+        elif current is not None and depth == 0 and name:
+            current.setdefault(name, []).append((params, value))
+
+    return events, calendar_tz_name
+
+
+def _first(event, name):
+    values = event.get(name)
+
+    return values[0] if values else ({}, "")
+
+
+def _text(event, name):
+    return _unescape(_first(event, name)[1]).strip()
+
+
+# ---------- Fan nomi va ustoz ismini ajratish ----------
+
+_TEACHER_LABEL_RE = re.compile(
+    r"(?im)^\s*(?:преподавател[ьи]|учитель|лектор|устоз|ustoz|o['’ʻ`]?qituvchi|teacher)"
+    r"\s*[:：\-–—]\s*(.+?)\s*$"
+)
+_HONORIFIC = r"(?:ustoz|устоз|хазрат|хәзрәт|домла|абый|апа|opa|aka|hazrat|domla)"
+_NAME_WORD = r"[A-ZА-ЯЁЎҚҒҲӘӨҮҖҢҺ][\w'’ʼ\-]*\.?"
+_NAME_RE = re.compile(
+    rf"^(?:{_NAME_WORD}(?:\s*{_NAME_WORD}){{0,3}})(?:\s+{_HONORIFIC})?$", re.IGNORECASE
+)
+_INITIALS_RE = re.compile(r"[A-ZА-ЯЁ]\.\s*[A-ZА-ЯЁ]?\.?")
+
+
+def _looks_like_name(text):
+    text = " ".join((text or "").split())
+
+    if not text or len(text) > 60 or any(char.isdigit() for char in text):
+        return False
+
+    words = text.split()
+
+    if re.search(rf"\b{_HONORIFIC}\b", text, re.IGNORECASE) and len(words) >= 2:
+        return True
+
+    # Har bir so'z bosh harf bilan (yoki initsial): «Иванов И.И.», «Хабибуллин Рустам Рашидович»
+    capitalized = all(word[0].isupper() for word in words)
+
+    if not capitalized:
+        return False
+
+    if _INITIALS_RE.search(text):
+        return True
+
+    # Hammasi katta harf bo'lgan qisqartmalar (ОПД, КИУ) ism emas
+    if any(len(word) > 1 and word.isupper() for word in words):
+        return False
+
+    return 2 <= len(words) <= 4 and bool(_NAME_RE.match(text))
+
+
+def split_title_teacher(summary, description=""):
+    """
+    «Исламское вероучение - Хабибуллин Р.Р.» -> («Исламское вероучение», «Хабибуллин Р.Р.»).
+    Tavsifda «Преподаватель: ...» qatori bo'lsa, ustoz ismi o'sha yerdan olinadi.
+    """
+
+    summary = " ".join((summary or "").split())
+
+    labeled = _TEACHER_LABEL_RE.search(description or "")
+
+    if labeled:
+        return summary, labeled.group(1).strip()
+
+    # Oxiridagi qavs ichida: «Фикх (Иванов И.И.)»
+    match = re.match(r"^(.*?)\s*\(([^()]+)\)\s*$", summary)
+
+    if match and match.group(1) and _looks_like_name(match.group(2)):
+        return match.group(1).strip(), match.group(2).strip()
+
+    parts = [part.strip() for part in re.split(r"\s+[-–—|/]\s+", summary) if part.strip()]
+
+    if len(parts) >= 2:
+        if _looks_like_name(parts[-1]):
+            return " - ".join(parts[:-1]), parts[-1]
+
+        if _looks_like_name(parts[0]):
+            return " - ".join(parts[1:]), parts[0]
+
+    return summary, ""
+
+
+def _find_link(event):
+    conference = _text(event, "X-GOOGLE-CONFERENCE")
+
+    if conference.startswith("http"):
+        return conference
+
+    for name in ("DESCRIPTION", "LOCATION", "URL"):
+        match = MEET_RE.search(_text(event, name))
+
+        if match:
+            return match.group(0)
+
+    for name in ("LOCATION", "URL", "DESCRIPTION"):
+        match = ANY_URL_RE.search(_text(event, name))
+
+        if match:
+            return match.group(0).rstrip(").,;")
+
+    return None
+
+
+# ---------- Takrorlanuvchi darslarni yoyish ----------
+
+def parse_ics(text, window_start, window_end):
+    """
+    .ics matnidan [window_start, window_end) oralig'idagi darslar.
+    Takrorlanuvchi (RRULE), bekor qilingan (EXDATE / STATUS:CANCELLED) va
+    ko'chirilgan (RECURRENCE-ID) darslar hisobga olinadi. Kun bo'yi (bayram) yozuvlari tashlanadi.
+    Qaytaradi: [{"uid", "start", "end", "title", "teacher", "meet_link"}] (start/end — TZ bo'yicha).
+    """
+
+    raw_events, calendar_tz_name = _read_events(text)
+    default_tz = _zone(calendar_tz_name, ZoneInfo(DEFAULT_CALENDAR_TZ))
+
+    masters, overrides = [], {}
+
+    for event in raw_events:
+        if "DTSTART" not in event:
+            continue
+
+        if "RECURRENCE-ID" in event:
+            params, value = _first(event, "RECURRENCE-ID")
+
+            try:
+                recurrence_id, _ = _parse_dt(value, params, default_tz)
+            except ValueError:
+                continue
+
+            if isinstance(recurrence_id, datetime):
+                overrides[(_text(event, "UID"), recurrence_id.timestamp())] = event
+
+            continue
+
+        masters.append(event)
+
+    occurrences = []
+
+    def add(event, start, end):
+        if _text(event, "STATUS").upper() == "CANCELLED":
+            return
+
+        if end <= window_start or start >= window_end:
+            return
+
+        title, teacher = split_title_teacher(_text(event, "SUMMARY"), _text(event, "DESCRIPTION"))
+
+        occurrences.append({
+            "uid": _text(event, "UID"),
+            "start": start.astimezone(TZ),
+            "end": end.astimezone(TZ),
+            "title": title,
+            "teacher": teacher,
+            "meet_link": _find_link(event),
+        })
+
+    def times(event):
+        params, value = _first(event, "DTSTART")
+        start, all_day = _parse_dt(value, params, default_tz)
+
+        if all_day:
+            return None
+
+        if "DTEND" in event:
+            end_params, end_value = _first(event, "DTEND")
+            end, _ = _parse_dt(end_value, end_params, default_tz)
+        else:
+            end = start + (_parse_duration(_text(event, "DURATION")) or timedelta(minutes=90))
+
+        if not isinstance(end, datetime) or end <= start:
+            end = start + timedelta(minutes=90)
+
+        return start, end
+
+    used_overrides = set()
+
+    for event in masters:
+        try:
+            parsed = times(event)
+        except ValueError:
+            logger.info("Kalendar yozuvi vaqtini o'qib bo'lmadi: %s", _text(event, "UID"))
+            continue
+
+        if parsed is None:
+            continue
+
+        start, end = parsed
+        duration = end - start
+        uid = _text(event, "UID")
+
+        if "RRULE" not in event:
+            add(event, start, end)
+            continue
+
+        excluded = set()
+
+        for params, value in event.get("EXDATE", []):
+            for item in value.split(","):
+                try:
+                    excluded_dt, _ = _parse_dt(item, params, start.tzinfo)
+                except ValueError:
+                    continue
+
+                if isinstance(excluded_dt, datetime):
+                    excluded.add(excluded_dt.timestamp())
+
+        try:
+            rule = rrulestr(
+                "RRULE:" + _fix_rrule(_first(event, "RRULE")[1], start.tzinfo),
+                dtstart=start,
+            )
+            instances = rule.between(window_start - duration, window_end, inc=True)
+        except (ValueError, TypeError) as error:
+            logger.info("RRULE o'qilmadi (%s): %s", uid, error)
+            instances = [start]
+
+        for instance in instances:
+            key = (uid, instance.timestamp())
+
+            if instance.timestamp() in excluded:
+                continue
+
+            if key in overrides:
+                used_overrides.add(key)
+                override = overrides[key]
+
+                try:
+                    override_times = times(override)
+                except ValueError:
+                    continue
+
+                if override_times:
+                    add(override, *override_times)
+
+                continue
+
+            add(event, instance, instance + duration)
+
+    # Asosiy yozuvi oynadan tashqarida, lekin o'zi oynaga ko'chirilgan darslar
+    for key, override in overrides.items():
+        if key in used_overrides:
+            continue
+
+        try:
+            override_times = times(override)
+        except ValueError:
+            continue
+
+        if override_times:
+            add(override, *override_times)
+
+    occurrences.sort(key=lambda item: item["start"])
+
+    return occurrences
+
+
+# ==========================================
+# 6. BOT FORMATIGA O'GIRISH
+# ==========================================
+
+def window_for(now):
+    """Kesh oynasi: joriy haftaning dushanbasidan 2 hafta oldinga."""
+
+    monday = datetime.combine(now.date() - timedelta(days=now.weekday()), dtime(0, 0), TZ)
+
+    return monday - timedelta(days=1), monday + timedelta(days=15)
+
+
+def serialize_events(events):
+    return [
+        {**event, "start": event["start"].isoformat(), "end": event["end"].isoformat()}
+        for event in events
+    ]
+
+
+def deserialize_events(data):
+    result = []
+
+    for event in data or []:
+        try:
+            result.append({
+                **event,
+                "start": datetime.fromisoformat(event["start"]).astimezone(TZ),
+                "end": datetime.fromisoformat(event["end"]).astimezone(TZ),
+            })
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    return result
+
+
+def _lesson_id(event):
+    raw = f"{event.get('uid')}|{event['start'].isoformat()}"
+
+    return "m:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def build_week(events, now=None, week=0, lang="uz", portal_url=None):
+    """
+    Darslarni bot jadvali formatiga o'giradi (birinchi sayt bilan bir xil tuzilma):
+    [{"day", "is_today", "lessons": [{"time", "title", "course", "teacher", "meet_link",
+    "lesson_id", "visit_id", "status", "source", "portal_url"}]}].
+    Faqat darsi bor kunlar qaytariladi.
+    """
+
+    now = now or datetime.now(TZ)
+    names = DAY_DISPLAY.get(lang, DAY_DISPLAY["uz"])
+
+    monday = now.date() - timedelta(days=now.weekday()) + timedelta(weeks=week)
+    days = {}
+
+    for event in events or []:
+        start, end = event["start"].astimezone(TZ), event["end"].astimezone(TZ)
+        offset = (start.date() - monday).days
+
+        if not 0 <= offset < 7:
+            continue
+
+        if end <= now:
+            status = "past"
+        elif start <= now:
+            status = "live"
+        else:
+            status = "upcoming"
+
+        day = days.setdefault(offset, {
+            "day": names[offset],
+            "is_today": start.date() == now.date(),
+            "lessons": [],
+        })
+
+        day["lessons"].append({
+            "time": f"{start:%H:%M}–{end:%H:%M}",
+            "title": event.get("title") or "",
+            "course": "",
+            "teacher": event.get("teacher") or "",
+            "meet_link": event.get("meet_link"),
+            "lesson_id": _lesson_id(event),
+            "visit_id": None,
+            "status": status,
+            "source": "moodle",
+            "portal_url": portal_url or f"{BASE_URL}/my/",
+            "start_iso": start.isoformat(),
+        })
+
+    for day in days.values():
+        day["lessons"].sort(key=lambda lesson: lesson["start_iso"])
+
+    return [days[offset] for offset in sorted(days)]
+
+
+# ==========================================
+# 7. ASINXRON FUNKSIYALAR
+# ==========================================
+
+def fetch_events_sync(calendar_ids, now=None):
+    """Barcha kalendarlardan oyna ichidagi darslar. Hech biri ochilmasa — xato."""
+
+    now = now or datetime.now(TZ)
+    window_start, window_end = window_for(now)
+
+    events, errors = [], []
+
+    for calendar_id in calendar_ids:
+        try:
+            events.extend(parse_ics(fetch_ics_sync(calendar_id), window_start, window_end))
+        except MoodleError as error:
+            errors.append(error)
+
+    if errors and len(errors) == len(calendar_ids):
+        raise errors[0]
+
+    events.sort(key=lambda item: item["start"])
+
+    return events
+
+
+async def discover(username, password):
+    return await asyncio.to_thread(discover_sync, username, password)
+
+
+async def fetch_events(calendar_ids, now=None):
+    return await asyncio.to_thread(fetch_events_sync, list(calendar_ids), now)
+
+
+async def connect(username, password, now=None):
+    """Ulanish: kirish + guruh + kalendar + darslar. Qaytaradi: (discovery, events)."""
+
+    info = await discover(username, password)
+    events = await fetch_events(info["calendar_ids"], now)
+
+    return info, events

@@ -370,6 +370,10 @@ def format_lesson(lesson, lang="uz", show_status=False, with_link=False):
 
     lines.append(f"📘 <b>{title}</b>")
 
+    # Ikkala universitet ulangan bo'lsa: dars qaysi universitetniki
+    if lesson.get("uni"):
+        lines.append(f"🏫 {escape(str(lesson['uni']))}")
+
     if course:
         lines.append(f"{labels['course']}: {course}")
 

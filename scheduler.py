@@ -1,5 +1,6 @@
 import math
 import asyncio
+import urllib.parse
 import logging
 from datetime import datetime, timedelta
 
@@ -17,7 +18,13 @@ from schedule import (
     lessons_due,
     format_lesson,
 )
-from service import get_student_schedule_data, load_cached_schedule
+from service import (
+    get_student_schedule_data,
+    load_cached_schedule,
+    take_auth_failure,
+    has_auth_failure,
+)
+import moodle_portal
 from texts_extra import EXTRA_TEXTS
 
 logger = logging.getLogger(__name__)
@@ -48,6 +55,25 @@ def _texts(lang):
     return EXTRA_TEXTS.get(lang) or EXTRA_TEXTS["uz"]
 
 
+def _is_moodle(lesson):
+    return lesson.get("source") == "moodle"
+
+
+def _lang_ok(cached, lang):
+    """Faqat ikkinchi universitet ulangan bo'lsa jadval tilga bog'liq emas ("*")."""
+
+    return cached["lang"] in (lang, "*")
+
+
+def portal_url_for(lesson, lang):
+    """Darsning «Saytdagi jadval» manzili (har bir universitet o'z sayti)."""
+
+    if _is_moodle(lesson):
+        return lesson.get("portal_url") or f"{moodle_portal.BASE_URL}/my/"
+
+    return get_schedule_url(lang)
+
+
 # ==========================================
 # JADVALNI YANGILASH
 # ==========================================
@@ -55,7 +81,7 @@ def _texts(lang):
 async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
     """Kerak bo'lsa jadvalni portaldan yangilaydi. Ishlatsa bo'ladigan jadvalni qaytaradi."""
 
-    cached = await load_cached_schedule(telegram_id)
+    cached = await load_cached_schedule(telegram_id, lang)
 
     usable = cached["data"] if cached and cached["same_week"] else None
 
@@ -64,7 +90,7 @@ async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
     stale = (
         usable is None
         or cached["age_minutes"] > max_age_minutes
-        or cached["lang"] != lang
+        or not _lang_ok(cached, lang)
     )
 
     blocked_until = _backoff.get(telegram_id)
@@ -85,7 +111,12 @@ async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
         _backoff[telegram_id] = now + FAILURE_BACKOFF
         return usable
 
-    if from_stale_cache:
+    if has_auth_failure(telegram_id):
+        # Birinchi sayt parolni qabul qilmadi (ikkinchi saytning jadvali baribir ishlaydi):
+        # birinchi saytga 6 soat murojaat qilinmaydi, xabarni process_user yuboradi.
+        _backoff[telegram_id] = now + AUTH_BACKOFF
+
+    elif from_stale_cache:
         _backoff[telegram_id] = now + FAILURE_BACKOFF
     else:
         _backoff.pop(telegram_id, None)
@@ -121,6 +152,20 @@ def _lesson_keyboard(lesson, lang):
     texts = _texts(lang)
     rows = []
 
+    if _is_moodle(lesson):
+        # do-kazankiu.ru: davomat qanday belgilanishi noma'lum — standart holatda
+        # talaba saytdagi jadval sahifasiga yo'naltiriladi (MOODLE_DIRECT_MEET=1 bo'lsa Meet tugmasi).
+        if moodle_portal.DIRECT_MEET and lesson.get("meet_link"):
+            rows.append([
+                InlineKeyboardButton(text=texts["btn_meet"], url=lesson["meet_link"])
+            ])
+
+        rows.append([
+            InlineKeyboardButton(text=texts["btn_portal"], url=portal_url_for(lesson, lang))
+        ])
+
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+
     visit_id = lesson.get("visit_id") or lesson.get("lesson_id")
 
     if lesson.get("meet_link") and visit_id:
@@ -153,7 +198,11 @@ async def send_reminder(bot, telegram_id, lang, item):
 
     body = format_lesson(lesson, lang, with_link=False)
 
-    if not lesson.get("meet_link"):
+    if _is_moodle(lesson):
+        if not (moodle_portal.DIRECT_MEET and lesson.get("meet_link")):
+            body += "\n\n" + texts["join_via_site"]
+
+    elif not lesson.get("meet_link"):
         body += "\n\n" + texts["no_link_hint"]
 
     elif not (lesson.get("visit_id") or lesson.get("lesson_id")):
@@ -183,11 +232,27 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
         format_lesson(lesson, lang, with_link=False) for lesson in lessons
     )
 
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(
-            text=texts["btn_portal"], url=get_schedule_url(lang)
-        )
-    ]])
+    # Har bir universitet uchun o'z saytidagi jadval tugmasi
+    urls = []
+
+    for lesson in lessons:
+        url = portal_url_for(lesson, lang)
+
+        if url not in urls:
+            urls.append(url)
+
+    labels = len(urls) > 1
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=(
+                f"{texts['btn_portal']} ({urllib.parse.urlparse(url).netloc})"
+                if labels else texts["btn_portal"]
+            ),
+            url=url,
+        )]
+        for url in urls
+    ])
 
     await _send(bot, telegram_id, f"{texts['digest_title']}\n\n{body}", keyboard)
 
@@ -200,7 +265,11 @@ async def send_due_reminders(
     """Vaqti kelgan eslatmalarni yuboradi. Takror yuborilmaydi (xotira + baza belgisi)."""
 
     for item in lessons_due(schedule, now, remind_minutes):
-        if only_with_link and not item["lesson"].get("meet_link"):
+        if (
+            only_with_link
+            and not item["lesson"].get("meet_link")
+            and not _is_moodle(item["lesson"])
+        ):
             continue
 
         marker = (telegram_id, item["key"])
@@ -251,11 +320,12 @@ async def process_user(bot, target, now):
         and (telegram_id, digest_key) not in _done
     )
 
-    cached = await load_cached_schedule(telegram_id)
+    cached = await load_cached_schedule(telegram_id, lang)
 
     # 0. Havolasi keshda bor darslarning eslatmasi DARHOL yuboriladi:
     #    portal sekin yoki navbat uzun bo'lsa ham eslatma kechikmaydi.
-    if wants_reminders and cached and cached["same_week"] and cached["lang"] == lang:
+    #    (Ikkinchi universitet darslarining havolasi saytdan kutilmaydi — ular ham darhol.)
+    if wants_reminders and cached and cached["same_week"] and _lang_ok(cached, lang):
         await send_due_reminders(
             bot, telegram_id, lang, cached["data"], now,
             target["remind_minutes"], only_with_link=True
@@ -281,7 +351,10 @@ async def process_user(bot, target, now):
     # Dars oldidan portalga FAQAT havola hali ko'rinmagan bo'lsa boramiz.
     # Havola keshda bo'lsa, ko'p foydalanuvchi bir vaqtda darsga kirganda
     # ham portalga ortiqcha yuk tushmaydi.
-    if any(not item["lesson"].get("meet_link") for item in pending):
+    if any(
+        not item["lesson"].get("meet_link") and not _is_moodle(item["lesson"])
+        for item in pending
+    ):
         max_age = min(max_age, PRE_LESSON_REFRESH_MINUTES)
 
     try:
@@ -294,6 +367,13 @@ async def process_user(bot, target, now):
             await _send(bot, telegram_id, _texts(lang)["auth_failed"])
 
         return
+
+    # Birinchi sayt parolni qabul qilmadi, ikkinchisining jadvali ishlayapti: kuniga bir marta xabar
+    if take_auth_failure(telegram_id):
+        if await database.claim_notification(
+            telegram_id, "authfail", now.date().isoformat()
+        ):
+            await _send(bot, telegram_id, _texts(lang)["auth_failed_uni1"])
 
     if not schedule:
         return
