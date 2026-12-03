@@ -114,6 +114,31 @@ EXTRA_TEXTS = {
             "holat dars vaqti bo‘yicha taxminiy."
         ),
         "now_error": "❌ Darslarni tekshirib bo‘lmadi. Iltimos, birozdan keyin qayta urinib ko‘ring.",
+        "support": "💬 Admin bilan aloqa",
+        "support_end": "❌ Suhbatni yakunlash",
+        "support_open": (
+            "💬 <b>Admin bilan suhbat</b>\n\n"
+            "Savolingizni yozing yoki rasm yuboring — xabaringiz adminga yetkaziladi, "
+            "javob shu yerga keladi.\n\n"
+            "<i>Faqat matn va rasm qabul qilinadi.</i>\n"
+            "Suhbatdan chiqish uchun «❌ Suhbatni yakunlash» tugmasini bosing."
+        ),
+        "support_closed": "✅ Suhbat yakunlandi. Kerak bo‘lsa, «💬 Admin bilan aloqa» tugmasini qayta bosing.",
+        "support_sent": "✅ Adminga yuborildi.",
+        "support_only_text_photo": "⚠️ Faqat matn yoki rasm yuborish mumkin. Musiqa, video, ovozli xabar va boshqa fayllar qabul qilinmaydi.",
+        "support_failed": "❌ Xabarni yuborib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.",
+        "support_from_admin": "👨‍💼 <b>Admin javobi:</b>",
+        "support_reply_btn": "↩️ Javob yozish",
+        "support_admin_help": (
+            "💬 <b>Foydalanuvchilar bilan suhbat</b>\n\n"
+            "Foydalanuvchilar yozgan xabar va rasmlar shu yerga keladi.\n"
+            "Javob berish uchun: xabarga Telegram'da «Reply» qiling yoki xabar ostidagi "
+            "«↩️ Javob berish» tugmasini bosing. Matn va rasm yuborish mumkin."
+        ),
+        "support_admin_reply_btn": "↩️ Javob berish",
+        "support_admin_prompt": "✍️ <b>{name}</b> uchun javob yozing (matn yoki rasm).\nBekor qilish: /cancel",
+        "support_admin_sent": "✅ Javob yuborildi.",
+        "support_admin_blocked": "❌ Yetkazilmadi: foydalanuvchi botni to‘xtatgan yoki bloklagan.",
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
             "Ikki universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
@@ -128,6 +153,7 @@ EXTRA_TEXTS = {
             "/week — haftalik jadval\n"
             "/settings — eslatma sozlamalari\n"
             "/connect — tizimga kirish/chiqish\n"
+            "/support — admin bilan aloqa (matn va rasm)\n"
             "/disconnect — ma’lumotlarni o‘chirish\n\n"
             "Parolingiz shifrlangan holda saqlanadi va faqat jadvalni olish uchun ishlatiladi."
         ),
@@ -244,6 +270,31 @@ EXTRA_TEXTS = {
             "статус приблизительный (по времени занятия)."
         ),
         "now_error": "❌ Не удалось проверить занятия. Пожалуйста, попробуйте чуть позже.",
+        "support": "💬 Связь с админом",
+        "support_end": "❌ Завершить чат",
+        "support_open": (
+            "💬 <b>Чат с администратором</b>\n\n"
+            "Напишите вопрос или отправьте фото — сообщение получит администратор, "
+            "ответ придёт сюда.\n\n"
+            "<i>Принимаются только текст и фото.</i>\n"
+            "Чтобы выйти из чата, нажмите «❌ Завершить чат»."
+        ),
+        "support_closed": "✅ Чат завершён. Если понадобится, снова нажмите «💬 Связь с админом».",
+        "support_sent": "✅ Отправлено администратору.",
+        "support_only_text_photo": "⚠️ Можно отправить только текст или фото. Музыка, видео, голосовые и другие файлы не принимаются.",
+        "support_failed": "❌ Не удалось отправить сообщение. Попробуйте чуть позже.",
+        "support_from_admin": "👨‍💼 <b>Ответ администратора:</b>",
+        "support_reply_btn": "↩️ Ответить",
+        "support_admin_help": (
+            "💬 <b>Чат с пользователями</b>\n\n"
+            "Сюда приходят сообщения и фото пользователей.\n"
+            "Чтобы ответить: сделайте «Ответить» (Reply) на сообщение в Telegram или нажмите "
+            "кнопку «↩️ Ответить пользователю» под ним. Можно отправлять текст и фото."
+        ),
+        "support_admin_reply_btn": "↩️ Ответить пользователю",
+        "support_admin_prompt": "✍️ Напишите ответ для <b>{name}</b> (текст или фото).\nОтмена: /cancel",
+        "support_admin_sent": "✅ Ответ отправлен.",
+        "support_admin_blocked": "❌ Не доставлено: пользователь остановил или заблокировал бота.",
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
             "Читает ваше расписание на сайтах двух университетов и присылает напоминание "
@@ -258,6 +309,7 @@ EXTRA_TEXTS = {
             "/week — расписание на неделю\n"
             "/settings — настройки напоминаний\n"
             "/connect — вход/выход\n"
+            "/support — связь с администратором (текст и фото)\n"
             "/disconnect — удалить мои данные\n\n"
             "Пароль хранится в зашифрованном виде и используется только для получения расписания."
         ),

@@ -108,6 +108,18 @@ async def connect_db():
             )
         """)
 
+        # Admin bilan suhbat: qaysi chatdagi qaysi xabar qaysi suhbatdoshga tegishli
+        # (Telegram'da xabarga «Javob berish» qilinganda kimga yuborishni bilish uchun)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS support_links (
+                chat_id BIGINT NOT NULL,
+                message_id BIGINT NOT NULL,
+                peer_id BIGINT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (chat_id, message_id)
+            )
+        """)
+
     print("PostgreSQL bilan aloqa o'rnatildi!")
 
 
@@ -377,6 +389,30 @@ async def release_notification(telegram_id, kind, key):
             DELETE FROM sent_notifications
             WHERE telegram_id = $1 AND kind = $2 AND key = $3
         """, telegram_id, kind, key)
+
+
+async def save_support_link(chat_id, message_id, peer_id):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO support_links (chat_id, message_id, peer_id)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (chat_id, message_id) DO UPDATE SET peer_id = EXCLUDED.peer_id
+        """, chat_id, message_id, peer_id)
+
+
+async def get_support_peer(chat_id, message_id):
+    async with pool.acquire() as conn:
+        return await conn.fetchval("""
+            SELECT peer_id FROM support_links WHERE chat_id = $1 AND message_id = $2
+        """, chat_id, message_id)
+
+
+async def cleanup_support_links(days=60):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            DELETE FROM support_links
+            WHERE created_at < NOW() - make_interval(days => $1)
+        """, days)
 
 
 async def cleanup_notifications(days=7):

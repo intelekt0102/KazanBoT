@@ -35,6 +35,7 @@ from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
 from scheduler import reminder_loop
 from texts_extra import EXTRA_TEXTS
+import support
 
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -195,6 +196,17 @@ class ConnectStates(StatesGroup):
     waiting_for_password = State()
 
 
+class SupportStates(StatesGroup):
+    chatting = State()          # foydalanuvchi admin bilan suhbatda
+    admin_reply = State()       # admin «↩️ Javob berish» bosgan: keyingi xabar o'sha foydalanuvchiga
+
+
+def is_state(current, expected):
+    """FSM'dan o'qilgan holat (matn) berilgan State'ga tengmi."""
+
+    return current is not None and current == getattr(expected, "state", expected)
+
+
 
 # ==========================================
 # 3. TILLAR
@@ -276,8 +288,11 @@ START_FIRST_TEXT = (
 # Asosiy menyudagi hamma tugma nomlari (ikkala tilda)
 MENU_BUTTON_KEYS = (
     "today", "now", "tomorrow", "weekly", "refresh",
-    "settings", "connect", "help", "change_language",
+    "settings", "connect", "help", "change_language", "support",
 )
+
+# «❌ Suhbatni yakunlash» (ikkala tilda)
+SUPPORT_END_LABELS = {LANGUAGES[_l]["support_end"] for _l in LANGUAGES}
 
 MENU_LABELS = {
     LANGUAGES[_l][_k] for _l in LANGUAGES for _k in MENU_BUTTON_KEYS
@@ -316,17 +331,27 @@ def main_keyboard(lang):
                 KeyboardButton(text=texts["weekly"])
             ],
             [
-                KeyboardButton(text=texts["refresh"]),
-                KeyboardButton(text=texts["settings"])
+                KeyboardButton(text=texts["settings"]),
+                KeyboardButton(text=texts["refresh"])
             ],
             [
-                KeyboardButton(text=texts["connect"]),
-                KeyboardButton(text=texts["help"])
+                KeyboardButton(text=texts["help"]),
+                KeyboardButton(text=texts["connect"])
             ],
             [
-                KeyboardButton(text=texts["change_language"])
+                KeyboardButton(text=texts["change_language"]),
+                KeyboardButton(text=texts["support"])
             ]
         ],
+        resize_keyboard=True
+    )
+
+
+def support_keyboard(lang):
+    """Admin bilan suhbat paytida: faqat «❌ Suhbatni yakunlash»."""
+
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=LANGUAGES[lang]["support_end"])]],
         resize_keyboard=True
     )
 
@@ -919,7 +944,7 @@ async def cancel_connect_handler(
 
 
     await message.answer(
-        LANGUAGES[lang]["cancelled"],
+        LANGUAGES[lang]["support_closed" if is_state(current_state, SupportStates.chatting) else "cancelled"],
         reply_markup=main_keyboard(lang)
     )
 
@@ -1216,7 +1241,7 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
 # YANGI IMKONIYATLAR: KEYINGI DARS, SOZLAMALAR, BUYRUQLAR, ADMIN
 # ==========================================
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 REMIND_OPTIONS = (5, 10, 15, 30)
 
@@ -1664,8 +1689,17 @@ async def edit_or_send(callback, text, keyboard=None):
 async def leave_flow(message: Message, state: FSMContext, lang: str):
     """Login/parol kiritish jarayonida boshqa tugma yoki buyruq bosilsa, jarayon bekor qilinadi."""
 
-    if await state.get_state() is not None:
-        await state.clear()
+    current = await state.get_state()
+
+    if current is None:
+        return
+
+    await state.clear()
+
+    if is_state(current, SupportStates.chatting):
+        # Suhbatdan chiqildi: oddiy menyu qaytadi
+        await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang))
+    else:
         await message.answer(LANGUAGES[lang]["cancelled"])
 
 
@@ -2039,6 +2073,9 @@ async def menu_button_handler(message: Message, state: FSMContext):
     elif message.text == texts["help"]:
         await message.answer(texts["help_text"])
 
+    elif message.text == texts["support"]:
+        await open_support_chat(message, state, lang)
+
     elif message.text == texts["change_language"]:
         await message.answer(
             texts["welcome"].format(
@@ -2056,9 +2093,249 @@ dp.message.register(receive_username_handler, ConnectStates.waiting_for_username
 dp.message.register(receive_password_handler, ConnectStates.waiting_for_password)
 
 
+# ==========================================
+# ADMIN BILAN SUHBAT (faqat matn va rasm)
+# ==========================================
+
+_albums = support.AlbumTracker()
+
+
+async def open_support_chat(message: Message, state: FSMContext, lang: str):
+    """«💬 Admin bilan aloqa»: foydalanuvchi suhbat rejimiga o'tadi; admin uchun — qo'llanma."""
+
+    texts = LANGUAGES[lang]
+
+    if message.from_user.id == OWNER_ID:
+        await message.answer(texts["support_admin_help"])
+        return
+
+    await state.set_state(SupportStates.chatting)
+    await message.answer(texts["support_open"], reply_markup=support_keyboard(lang))
+
+
+def admin_reply_keyboard(user_id, lang):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text=LANGUAGES[lang]["support_admin_reply_btn"], callback_data=f"sup:to:{user_id}"
+        )
+    ]])
+
+
+def user_reply_keyboard(lang):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=LANGUAGES[lang]["support_reply_btn"], callback_data="sup:open")
+    ]])
+
+
+async def _admin_lang():
+    lang = await database.get_user_language(OWNER_ID)
+    return lang if lang in LANGUAGES else "uz"
+
+
+async def _save_links(chat_id, sent_messages, peer_id):
+    for sent in sent_messages:
+        try:
+            await database.save_support_link(chat_id, sent.message_id, peer_id)
+        except Exception:
+            logger.exception("Suhbat bog'lanishini saqlab bo'lmadi")
+
+
+async def forward_to_admin(message: Message, lang: str):
+    """Foydalanuvchi xabarini (matn/rasm) adminga yetkazadi."""
+
+    texts = LANGUAGES[lang]
+    user_id = message.from_user.id
+
+    if support.content_kind(message) is None:
+        await message.answer(texts["support_only_text_photo"])
+        return
+
+    continuation = _albums.is_continuation(user_id, message)
+    header = None if continuation else support.sender_header(message.from_user)
+    admin_lang = await _admin_lang()
+
+    try:
+        sent = await support.deliver(
+            bot, message, OWNER_ID, header=header,
+            reply_markup=admin_reply_keyboard(user_id, admin_lang),
+        )
+    except Exception:
+        logger.exception("Xabarni adminga yetkazib bo'lmadi. ID: %s", user_id)
+        await message.answer(texts["support_failed"])
+        return
+
+    await _save_links(OWNER_ID, sent, user_id)
+
+    if not continuation:
+        await message.answer(texts["support_sent"])
+
+
+async def send_to_user(message: Message, target_id: int) -> bool:
+    """Admin javobini (matn/rasm) foydalanuvchiga yetkazadi. Natija haqida adminga xabar beradi."""
+
+    admin_texts = LANGUAGES[await _admin_lang()]
+
+    if support.content_kind(message) is None:
+        await message.answer(admin_texts["support_only_text_photo"])
+        return False
+
+    user_lang = await database.get_user_language(target_id)
+    user_lang = user_lang if user_lang in LANGUAGES else "uz"
+
+    continuation = _albums.is_continuation(OWNER_ID, message)
+    header = None if continuation else LANGUAGES[user_lang]["support_from_admin"]
+
+    try:
+        sent = await support.deliver(
+            bot, message, target_id, header=header, reply_markup=user_reply_keyboard(user_lang)
+        )
+    except TelegramForbiddenError:
+        await message.answer(admin_texts["support_admin_blocked"])
+        return False
+    except Exception:
+        logger.exception("Admin javobini yetkazib bo'lmadi. ID: %s", target_id)
+        await message.answer(admin_texts["support_failed"])
+        return False
+
+    await _save_links(target_id, sent, OWNER_ID)
+
+    if not continuation:
+        await message.answer(admin_texts["support_admin_sent"])
+
+    return True
+
+
+async def try_support_reply(message: Message) -> bool:
+    """
+    Suhbat rejimidan tashqarida ham: bot yetkazgan suhbat xabariga Telegram'da «Reply» qilinsa,
+    javob suhbatdoshga boradi (admin → foydalanuvchiga, foydalanuvchi → adminga).
+    """
+
+    replied = getattr(message, "reply_to_message", None)
+
+    if replied is None:
+        return False
+
+    try:
+        peer_id = await database.get_support_peer(message.chat.id, replied.message_id)
+    except Exception:
+        logger.exception("Suhbat bog'lanishini o'qib bo'lmadi")
+        return False
+
+    if not peer_id:
+        return False
+
+    if message.from_user.id == OWNER_ID:
+        await send_to_user(message, peer_id)
+        return True
+
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await forward_to_admin(message, lang)
+
+    return True
+
+
+@dp.message(Command("support"))
+async def support_command(message: Message, state: FSMContext):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await leave_flow(message, state, lang)
+        await open_support_chat(message, state, lang)
+
+
+@dp.message(F.text.in_(SUPPORT_END_LABELS))
+async def support_end_handler(message: Message, state: FSMContext):
+    lang = await database.get_user_language(message.from_user.id)
+    lang = lang if lang in LANGUAGES else "uz"
+
+    await state.clear()
+    await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang))
+
+
+async def support_chat_handler(message: Message, state: FSMContext):
+    """Suhbat rejimidagi foydalanuvchi xabari → adminga."""
+
+    lang = await get_approved_lang(message)
+
+    if not lang:
+        await state.clear()
+        return
+
+    await forward_to_admin(message, lang)
+
+
+async def admin_reply_handler(message: Message, state: FSMContext):
+    """Admin «↩️ Javob berish» bosgandan keyingi xabar → tanlangan foydalanuvchiga."""
+
+    if message.from_user.id != OWNER_ID:
+        await state.clear()
+        return
+
+    # Admin boshqa foydalanuvchi xabariga «Reply» qilgan bo'lsa — «Reply» ustun:
+    # javob o'sha xabar egasiga ketadi, tugma bilan tanlangan foydalanuvchi esa kutishda qoladi.
+    if await try_support_reply(message):
+        return
+
+    target_id = (await state.get_data()).get("support_target")
+
+    if not target_id:
+        await state.clear()
+        return
+
+    if await send_to_user(message, int(target_id)):
+        await state.clear()
+
+
+dp.message.register(support_chat_handler, SupportStates.chatting)
+dp.message.register(admin_reply_handler, SupportStates.admin_reply)
+
+
+@dp.callback_query(F.data.startswith("sup:"))
+async def support_callback(callback: CallbackQuery, state: FSMContext):
+    user_id = callback.from_user.id
+    parts = callback.data.split(":")
+
+    if parts[1:2] == ["to"] and len(parts) == 3 and user_id == OWNER_ID:
+        # Admin: «↩️ Javob berish»
+        target_id = int(parts[2])
+        texts = LANGUAGES[await _admin_lang()]
+        user = await database.get_user(target_id)
+        name = escape(str((dict(user) if user else {}).get("full_name") or target_id))
+
+        await state.set_state(SupportStates.admin_reply)
+        await state.update_data(support_target=target_id)
+        await safe_answer(callback)
+        await callback.message.answer(texts["support_admin_prompt"].format(name=name))
+        return
+
+    if parts[1:2] == ["open"]:
+        # Foydalanuvchi: «↩️ Javob yozish» — suhbat rejimini ochadi
+        lang = await database.get_user_language(user_id)
+        lang = lang if lang in LANGUAGES else "uz"
+
+        if user_id != OWNER_ID and not await database.is_approved(user_id):
+            await safe_answer(callback)
+            return
+
+        await safe_answer(callback)
+        await state.set_state(SupportStates.chatting)
+        await callback.message.answer(
+            LANGUAGES[lang]["support_open"], reply_markup=support_keyboard(lang)
+        )
+        return
+
+    await safe_answer(callback)
+
+
 @dp.message(F.text)
 async def menu_handler(message: Message):
     """Tugmalardan boshqa har qanday matn: salom + tugmalarni qayta ochish."""
+
+    if await try_support_reply(message):
+        return
 
     lang = await get_approved_lang(message)
 
@@ -2069,6 +2346,9 @@ async def menu_handler(message: Message):
 # Matn bo'lmagan xabarlar (rasm, stiker, ovozli xabar, fayl va h.k.)
 @dp.message()
 async def other_content_handler(message: Message):
+    if await try_support_reply(message):
+        return
+
     lang = await get_approved_lang(message)
 
     if lang:
@@ -2103,6 +2383,7 @@ async def main():
         BotCommand(command="settings", description="Eslatma sozlamalari"),
         BotCommand(command="connect", description="Tizimga kirish/chiqish"),
         BotCommand(command="disconnect", description="Ma'lumotlarimni o'chirish"),
+        BotCommand(command="support", description="Admin bilan aloqa"),
         BotCommand(command="help", description="Yordam"),
     ])
 

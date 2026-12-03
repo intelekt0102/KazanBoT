@@ -348,6 +348,7 @@ async def tick(bot):
 
         try:
             await database.cleanup_notifications()
+            await database.cleanup_support_links()
         except Exception:
             logger.exception("Eski eslatma belgilarini tozalashda xatolik")
 

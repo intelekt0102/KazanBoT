@@ -46,6 +46,13 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   Holatlar: `🟢 Davom etmoqda`, `🟢 Davom etmoqda (taxminan)`, `⏳ Boshlanishi kutilmoqda`,
   `⏳ Rejalashtirilgan`, `✓ Tugagan`. Holat qoidasi — `schedule.lesson_state` («Hozirgi darslar» bilan bir xil).
   Ustoz ismi fan sarlavhasidan ajratiladi (1-saytda ham, 2-saytda «Fan, Familiya Ism Otasining ismi» ko'rinishida).
+- 💬 «Admin bilan aloqa» (`/support`): foydalanuvchi suhbat rejimiga o'tadi, yozgan matni va rasmlari
+  adminga (OWNER_ID) ism, @username va ID bilan keladi. Admin xabarga «Reply» qiladi yoki «↩️ Javob berish»
+  tugmasini bosadi — javob foydalanuvchiga uning tilida boradi. Faqat matn va rasm (rasm-fayl ham);
+  musiqa, video, ovozli xabar, GIF, stiker va boshqa fayllar qabul qilinmaydi. Bog'lanishlar `support_links`
+  jadvalida (60 kundan keyin tozalanadi), shuning uchun bot qayta ishga tushsa ham «Reply» ishlaydi.
+  Bir vaqtda ko'p yozilsa: «Reply» har doim tugma bilan tanlangan foydalanuvchidan ustun; Telegram cheklovi (429)
+  bo'lsa, bot aytilgan vaqtni kutib qayta yuboradi (4 urinish, har biri ko'pi bilan 30 soniya).
 - 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
   Darslar ustma-ust tushishi mumkin (oldingisi tugamay keyingisi boshlanadi), shuning uchun bir vaqtda bir nechta
   dars ko'rsatilishi mumkin. 2-saytda kalendardagi aniq boshlanish-tugash vaqti ishlatiladi. 1-saytda (yangi
