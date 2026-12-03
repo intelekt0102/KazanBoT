@@ -27,8 +27,10 @@ Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darsl
 Ikkala sayt **parallel** so'raladi (`asyncio.gather`): kutish vaqti yig'indi emas, eng sekin saytning
 vaqti. Bittasi xato bersa ham ikkinchisining jadvali ko'rsatiladi.
 
-Ikkinchi saytda davomat qanday belgilanishi noma'lum, shuning uchun standart holatda bot u yerdagi
-darslar uchun Meet havolasini bermaydi — «Saytdagi jadval» tugmasi guruhning jadval sahifasini ochadi.
+Ikkinchi saytda dars havolasi (masalan, `https://do-kazankiu.ktalk.ru/...`) kalendardagi dars tavsifida turadi.
+Bot uni birinchi saytdagidek beradi: havola matnda ko'rinmaydi, jadval va eslatma ostida «🎥 Darsga kirish»
+tugmasi bo'ladi (`join2:<dars>`). Bosilganda bot darsni talabaning o'z saqlangan kalendaridan topadi va
+xonani ochadigan tugmani yuboradi. Tugagan darslar uchun tugma chiqmaydi.
 
 ## Imkoniyatlar
 - 📅 Bugungi darslar, ⏭ ertangi darslar, 📚 haftalik jadval (`/today`, `/tomorrow`, `/week`)
@@ -58,7 +60,6 @@ darslar uchun Meet havolasini bermaydi — «Saytdagi jadval» tugmasi guruhning
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
 | `LOGIN_IMAGE2_PATH` | (ixtiyoriy) do-kazankiu.ru ga kirish rasmi yo'li. Standart: `reply_images2.png` (yoki `.jpg/.jpeg/.webp`) — `main.py` bilan bir papkada |
 | `MOODLE_BASE_URL` | (ixtiyoriy) ikkinchi sayt manzili, standart `https://do-kazankiu.ru` |
-| `MOODLE_DIRECT_MEET` | (ixtiyoriy) `1` — ikkinchi sayt darslarida kalendardagi Meet havolasini tugma sifatida beradi |
 | `UNI1_LABEL` / `UNI2_LABEL` | (ixtiyoriy) darslardagi sayt belgisi, standart `uz.do-kazankiu.ru` / `do-kazankiu.ru` |
 
 ## Kalitni almashtirish

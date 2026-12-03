@@ -46,11 +46,6 @@ USER_AGENT = (
 # Kalendar vaqti ko'rsatilmagan bo'lsa (Moodle sayti Moskva vaqtida ishlaydi)
 DEFAULT_CALENDAR_TZ = "Europe/Moscow"
 
-# Davomat mexanizmi noma'lum: standart holatda Meet havolasi botda berilmaydi,
-# talaba saytdagi jadval sahifasiga yo'naltiriladi. MOODLE_DIRECT_MEET=1 bo'lsa,
-# eslatmada to'g'ridan-to'g'ri «Darsga kirish» tugmasi chiqadi.
-DIRECT_MEET = os.getenv("MOODLE_DIRECT_MEET", "0") == "1"
-
 GROUP_RE = re.compile(r"(Групп[аы]|Guruh|Group)\s*№?\s*(\d+)", re.IGNORECASE)
 SCHEDULE_LINK_RE = re.compile(r"Расписани|jadval|schedule", re.IGNORECASE)
 CALENDAR_URL_RE = re.compile(
@@ -933,6 +928,16 @@ def _lesson_id(event):
     raw = f"{event.get('uid')}|{event['start'].isoformat()}"
 
     return "m:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def find_event(events, lesson_id):
+    """lesson_id ("m:...") bo'yicha darsni topadi (keshdagi barcha darslar ichidan)."""
+
+    for event in events or []:
+        if _lesson_id(event) == lesson_id:
+            return event
+
+    return None
 
 
 def build_week(events, now=None, week=0, lang="uz", portal_url=None):

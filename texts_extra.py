@@ -70,6 +70,9 @@ EXTRA_TEXTS = {
             "brauzer orqali saytga kiring."
         ),
         "btn_open_meet": "🎥 Meet'ni ochish",
+        "btn_open_lesson": "🎥 Darsga kirish",
+        "join2_ok": "🎥 <b>{title}</b>\n🕒 {time}\n\nDarsga kirish uchun tugmani bosing:",
+        "join2_past": "Bu dars allaqachon tugagan.",
         "auth_failed": (
             "⚠️ Universitet sayti login yoki parolingizni qabul qilmadi, "
             "shuning uchun eslatmalar to‘xtadi.\n\n"
@@ -201,6 +204,9 @@ EXTRA_TEXTS = {
             "и войти на занятие, зайдите на сайт через браузер."
         ),
         "btn_open_meet": "🎥 Открыть Meet",
+        "btn_open_lesson": "🎥 Войти на занятие",
+        "join2_ok": "🎥 <b>{title}</b>\n🕒 {time}\n\nНажмите кнопку, чтобы войти на занятие:",
+        "join2_past": "Это занятие уже закончилось.",
         "auth_failed": (
             "⚠️ Портал не принял ваш логин или пароль, поэтому напоминания остановлены.\n\n"
             "Нажмите «🔐 Вход/выход», выйдите из системы и войдите заново."

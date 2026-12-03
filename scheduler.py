@@ -153,11 +153,13 @@ def _lesson_keyboard(lesson, lang):
     rows = []
 
     if _is_moodle(lesson):
-        # do-kazankiu.ru: davomat qanday belgilanishi noma'lum — standart holatda
-        # talaba saytdagi jadval sahifasiga yo'naltiriladi (MOODLE_DIRECT_MEET=1 bo'lsa Meet tugmasi).
-        if moodle_portal.DIRECT_MEET and lesson.get("meet_link"):
+        # do-kazankiu.ru: birinchi saytdagidek «Darsga kirish» tugmasi. Havola matnda yo'q —
+        # tugma bosilganda bot darsni talabaning o'z jadvalidan topib, xona tugmasini beradi.
+        if lesson.get("meet_link") and lesson.get("lesson_id"):
             rows.append([
-                InlineKeyboardButton(text=texts["btn_meet"], url=lesson["meet_link"])
+                InlineKeyboardButton(
+                    text=texts["btn_meet"], callback_data=f"join2:{lesson['lesson_id']}"
+                )
             ])
 
         rows.append([
@@ -199,7 +201,7 @@ async def send_reminder(bot, telegram_id, lang, item):
     body = format_lesson(lesson, lang, with_link=False)
 
     if _is_moodle(lesson):
-        if not (moodle_portal.DIRECT_MEET and lesson.get("meet_link")):
+        if not lesson.get("meet_link"):
             body += "\n\n" + texts["join_via_site"]
 
     elif not lesson.get("meet_link"):
