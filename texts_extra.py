@@ -104,6 +104,17 @@ EXTRA_TEXTS = {
             "«🔐 Tizimga kirish/chiqish» orqali uz.do-kazankiu.ru dan chiqib, qayta kiring."
         ),
         "join_removed": "Bu tugma endi ishlamaydi: bot dars havolasini bermaydi. Darsga universitet saytidagi jadval orqali kiring.",
+        "now": "🟢 Hozirgi darslar",
+        "now_checking": "⏳ Ikkala universitet sayti tekshirilmoqda...",
+        "now_title": "🟢 <b>Hozir davom etayotgan darslar</b> ({time})",
+        "now_none": "Hozir davom etayotgan dars yo‘q.",
+        "now_next": "⏭ Bugungi keyingi dars: <b>{time}</b> — {title} ({left}dan keyin)",
+        "now_estimated": "<i>≈ sayt javob bermadi, holat dars vaqti bo‘yicha taxmin qilindi</i>",
+        "now_stale": (
+            "⚠️ Universitet sayti hozir javob bermadi. Oxirgi saqlangan jadval ishlatildi, "
+            "holat dars vaqti bo‘yicha taxminiy."
+        ),
+        "now_error": "❌ Darslarni tekshirib bo‘lmadi. Iltimos, birozdan keyin qayta urinib ko‘ring.",
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
             "Ikki universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
@@ -112,6 +123,7 @@ EXTRA_TEXTS = {
             "2️⃣ <b>do-kazankiu.ru</b> — guruhingizning Google kalendari\n"
             "Ikkala saytga ham ulansangiz, darslar bitta jadvalda ko‘rsatiladi.\n\n"
             "<b>Buyruqlar</b>\n"
+            "/now — hozir davom etayotgan darslar\n"
             "/today — bugungi darslar\n"
             "/tomorrow — ertangi darslar\n"
             "/week — haftalik jadval\n"
@@ -223,6 +235,17 @@ EXTRA_TEXTS = {
             "Через «🔐 Вход/выход» выйдите с uz.do-kazankiu.ru и войдите снова."
         ),
         "join_removed": "Эта кнопка больше не работает: бот не выдаёт ссылки на занятия. Заходите на занятие через расписание на сайте университета.",
+        "now": "🟢 Текущие занятия",
+        "now_checking": "⏳ Проверяю сайты обоих университетов...",
+        "now_title": "🟢 <b>Занятия, которые идут сейчас</b> ({time})",
+        "now_none": "Сейчас занятий нет.",
+        "now_next": "⏭ Следующее занятие сегодня: <b>{time}</b> — {title} (через {left})",
+        "now_estimated": "<i>≈ сайт не ответил, статус определён по времени занятия</i>",
+        "now_stale": (
+            "⚠️ Сайт университета сейчас не ответил. Использовано последнее сохранённое расписание, "
+            "статус приблизительный (по времени занятия)."
+        ),
+        "now_error": "❌ Не удалось проверить занятия. Пожалуйста, попробуйте чуть позже.",
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
             "Читает ваше расписание на сайтах двух университетов и присылает напоминание "
@@ -231,6 +254,7 @@ EXTRA_TEXTS = {
             "2️⃣ <b>do-kazankiu.ru</b> — Google-календарь вашей группы\n"
             "Если подключить оба сайта, занятия показываются в одном расписании.\n\n"
             "<b>Команды</b>\n"
+            "/now — занятия, которые идут сейчас\n"
             "/today — занятия на сегодня\n"
             "/tomorrow — занятия на завтра\n"
             "/week — расписание на неделю\n"

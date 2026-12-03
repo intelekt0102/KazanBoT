@@ -77,6 +77,17 @@ def _age_minutes(fetched_at):
 # BIRLASHTIRISH
 # ==========================================
 
+def mark_stale(days):
+    """
+    Sayt ishlamay, eski keshdan olingan darslarga belgi: ularning holati (ws-lesson-live)
+    eskirgan bo'lishi mumkin — «Hozirgi darslar» ularni dars vaqti bo'yicha taxmin qiladi.
+    """
+
+    return [
+        {**day, "lessons": [{**lesson, "stale": True} for lesson in day.get("lessons", [])]}
+        for day in days or []
+    ]
+
 def _sort_key(lesson):
     start = parse_time(lesson.get("time"))
 
@@ -421,6 +432,9 @@ async def get_student_schedule_data(
             kiu_error = kiu_result
         elif kiu_result is not None:
             kiu_data, kiu_cache, kiu_stale = kiu_result
+
+            if kiu_stale:
+                kiu_data = mark_stale(kiu_data)
 
         if not account:
             if kiu_error is not None:

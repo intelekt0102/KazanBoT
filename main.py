@@ -19,6 +19,7 @@ from schedule import (
     get_tomorrow_schedule,
     find_next_lesson,
     humanize_minutes,
+    current_lessons,
     TZ,
 )
 from service import (
@@ -272,7 +273,7 @@ START_FIRST_TEXT = (
 
 # Asosiy menyudagi hamma tugma nomlari (ikkala tilda)
 MENU_BUTTON_KEYS = (
-    "today", "tomorrow", "weekly", "refresh",
+    "today", "now", "tomorrow", "weekly", "refresh",
     "settings", "connect", "help", "change_language",
 )
 
@@ -306,18 +307,21 @@ def main_keyboard(lang):
         keyboard=[
             [
                 KeyboardButton(text=texts["today"]),
-                KeyboardButton(text=texts["tomorrow"])
+                KeyboardButton(text=texts["now"])
             ],
             [
-                KeyboardButton(text=texts["weekly"]),
-                KeyboardButton(text=texts["refresh"])
+                KeyboardButton(text=texts["tomorrow"]),
+                KeyboardButton(text=texts["weekly"])
             ],
             [
-                KeyboardButton(text=texts["settings"]),
-                KeyboardButton(text=texts["connect"])
+                KeyboardButton(text=texts["refresh"]),
+                KeyboardButton(text=texts["settings"])
             ],
             [
-                KeyboardButton(text=texts["help"]),
+                KeyboardButton(text=texts["connect"]),
+                KeyboardButton(text=texts["help"])
+            ],
+            [
                 KeyboardButton(text=texts["change_language"])
             ]
         ],
@@ -1292,6 +1296,80 @@ async def send_tomorrow_lessons(message: Message, lang: str):
     )
 
 
+# Ikkala sayt shundan yangiroq olingan bo'lsa, qayta tekshirilmaydi (tugma ketma-ket bosilsa
+# saytga ortiqcha yuk tushmasin). Ikkinchi sayt holati baribir vaqt bo'yicha hisoblanadi.
+NOW_MAX_AGE_MINUTES = 1
+
+
+async def send_current_lessons(message: Message, lang: str):
+    """
+    «🟢 Hozirgi darslar»: ikkala saytni DARHOL tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
+    1-sayt: saytning o'z «davom etmoqda» belgisi. 2-sayt: Google Calendar'dagi dars vaqti.
+    Sayt javob bermasa — oxirgi saqlangan jadval, holat dars vaqti bo'yicha taxminiy.
+    """
+
+    user_id = message.from_user.id
+    texts = LANGUAGES[lang]
+
+    if not await database.has_any_account(user_id):
+        await message.answer(texts["connect_first"])
+        return
+
+    status_message = await message.answer(texts["now_checking"])
+
+    try:
+        schedule, _, stale = await get_student_schedule_data(
+            telegram_id=user_id, lang=lang, max_age_minutes=NOW_MAX_AGE_MINUTES
+        )
+
+    except Exception:
+        logger.exception("Hozirgi darslarni tekshirib bo'lmadi. ID: %s", user_id)
+        await status_message.edit_text(texts["now_error"])
+        return
+
+    now = datetime.now(TZ)
+    items = current_lessons(schedule, now)
+
+    parts = [texts["now_title"].format(time=f"{now:%H:%M}")]
+
+    if items:
+        for item in items:
+            block = format_lesson(item["lesson"], lang)
+
+            if item["estimated"]:
+                block += "\n" + texts["now_estimated"]
+
+            parts.append(block)
+    else:
+        parts.append(texts["now_none"])
+
+        upcoming = find_next_lesson(schedule, now)
+
+        if upcoming and upcoming[2].date() == now.date():
+            _, lesson, start = upcoming
+            parts.append(texts["now_next"].format(
+                time=escape(str(lesson.get("time") or "")),
+                title=escape(str(lesson.get("title") or "")),
+                left=humanize_minutes((start - now).total_seconds() / 60, lang),
+            ))
+
+    if stale:
+        parts.append(texts["now_stale"])
+
+    today = get_today_schedule(schedule, lang, now=now)
+
+    await message.answer(
+        "\n\n".join(parts),
+        reply_markup=site_keyboard(today, lang),
+        disable_web_page_preview=True,
+    )
+
+    try:
+        await status_message.delete()
+    except Exception:
+        pass
+
+
 def site_keyboard(days, lang):
     """
     Davomatsiz rejim: jadval ostida FAQAT saytdagi jadval tugmalari (dars havolasi yo'q).
@@ -1463,6 +1541,16 @@ async def today_command(message: Message, state: FSMContext):
         await send_schedule_to_user(
             message, message.from_user.id, lang, today_only=True
         )
+
+
+@dp.message(Command("now"))
+async def now_command(message: Message, state: FSMContext):
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await leave_flow(message, state, lang)
+
+        await send_current_lessons(message, lang)
 
 
 @dp.message(Command("week"))
@@ -1934,6 +2022,9 @@ async def menu_button_handler(message: Message, state: FSMContext):
             force_refresh=True
         )
 
+    elif message.text == texts["now"]:
+        await send_current_lessons(message, lang)
+
     elif message.text == texts["tomorrow"]:
         await send_tomorrow_lessons(message, lang)
 
@@ -2000,6 +2091,7 @@ async def main():
     from aiogram.types import BotCommand
 
     await bot.set_my_commands([
+        BotCommand(command="now", description="Hozir davom etayotgan darslar"),
         BotCommand(command="today", description="Bugungi darslar"),
         BotCommand(command="tomorrow", description="Ertangi darslar"),
         BotCommand(command="week", description="Haftalik jadval"),

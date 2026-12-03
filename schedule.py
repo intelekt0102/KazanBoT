@@ -270,6 +270,101 @@ def find_next_lesson(schedule, now=None):
     return best
 
 
+# Birinchi saytda faqat boshlanish vaqti bor: tugashi shu bilan taxmin qilinadi
+DEFAULT_LESSON_MINUTES = 80
+
+_RANGE_RE = re.compile(r"(\d{1,2})[:.](\d{2})\D+(\d{1,2})[:.](\d{2})")
+
+
+def lesson_bounds(lesson, day_lessons, lesson_date):
+    """
+    Darsning boshlanish va tugash vaqti (TZ). Tugash: «17:30–18:50» ko'rinishida yozilgan bo'lsa
+    o'shandan; bo'lmasa shu saytning keyingi darsi boshlanishigacha, lekin 80 daqiqadan oshmaydi.
+    Qaytaradi: (start, end, end_is_estimated) yoki None.
+    """
+
+    start_time = parse_time(lesson.get("time"))
+
+    if start_time is None:
+        return None
+
+    start = datetime.combine(lesson_date, start_time, TZ)
+
+    match = _RANGE_RE.search(str(lesson.get("time") or ""))
+
+    if match:
+        end = datetime.combine(
+            lesson_date, dtime(int(match.group(3)) % 24, int(match.group(4)) % 60), TZ
+        )
+
+        if end > start:
+            return start, end, False
+
+    end = start + timedelta(minutes=DEFAULT_LESSON_MINUTES)
+
+    for other in day_lessons:
+        if other is lesson or other.get("source") != lesson.get("source"):
+            continue
+
+        other_time = parse_time(other.get("time"))
+
+        if other_time is None:
+            continue
+
+        other_start = datetime.combine(lesson_date, other_time, TZ)
+
+        if start < other_start < end:
+            end = other_start
+
+    return start, end, True
+
+
+def current_lessons(schedule, now=None):
+    """
+    Ayni vaqtda davom etayotgan darslar: [{"lesson", "start", "end", "estimated"}].
+
+    Asosiy mezon — dars VAQTI (boshlangan va hali tugamagan):
+    - 2-sayt (Google Calendar): kalendardagi aniq boshlanish-tugash vaqti.
+    - 1-sayt: boshlanish vaqti saytdan; tugash — keyingi darsgacha yoki 80 daqiqa.
+      Saytning ws-lesson-live belgisi yolg'iz o'zi ishonchli emas (saytda bir kunning bir nechta
+      darsi bir vaqtda «live» turadi), lekin sayt darsni «o'tib ketgan» (past) desa — u tugagan.
+    - estimated=True: sayt javob bermagan, ma'lumot eski keshdan (lesson["stale"]).
+    """
+
+    now = now or datetime.now(TZ)
+
+    today = get_today_schedule(schedule, now=now)
+
+    if not today:
+        return []
+
+    lessons = today[0].get("lessons", [])
+    result = []
+
+    for lesson in lessons:
+        bounds = lesson_bounds(lesson, lessons, now.date())
+
+        if bounds is None:
+            continue
+
+        start, end, _ = bounds
+
+        if not start <= now < end:
+            continue
+
+        if lesson.get("source") != "moodle" and lesson.get("status") == "past":
+            continue
+
+        result.append({
+            "lesson": lesson,
+            "start": start,
+            "end": end,
+            "estimated": bool(lesson.get("stale")),
+        })
+
+    return result
+
+
 def lessons_due(schedule, now, remind_minutes, late_minutes=5):
     """
     Eslatma yuborish kerak bo'lgan bugungi darslar.

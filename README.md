@@ -37,6 +37,12 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (saytdagi jadval tugmasi bilan)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
 - 🚫 Davomat va dars havolalari yo'q: bot faqat jadvalni ko'rsatadi va eslatadi
+- 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
+  Mezon — dars vaqti (boshlangan va tugamagan): 2-saytda kalendardagi aniq vaqt, 1-saytda boshlanish vaqti +
+  keyingi darsgacha yoki 80 daqiqa; 1-sayt darsni «o'tib ketgan» desa ko'rsatilmaydi. Saytning `ws-lesson-live`
+  belgisi yolg'iz o'zi ishlatilmaydi: saytda bir kunning bir nechta darsi bir vaqtda «live» turadi.
+  Sayt javob bermasa — oxirgi saqlangan jadval, «taxminiy» belgisi va ogohlantirish bilan. Hozir dars bo'lmasa —
+  bugungi keyingi dars va unga qancha qolgani.
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
 - 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
