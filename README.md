@@ -43,7 +43,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   📘 Tajvid amaliy
   👤 Sultonbek Ustoz • uz.do-kazankiu.ru
   ```
-  Holatlar: `🟢 Davom etmoqda`, `🟢 Davom etmoqda (taxminan)`, `🟡 Ehtimol davom etmoqda`, `⏳ Boshlanishi kutilmoqda`,
+  Holatlar: `🟢 Davom etmoqda`, `🟢 Davom etmoqda (taxminan)`, `⏳ Boshlanishi kutilmoqda`,
   `⏳ Rejalashtirilgan`, `✓ Tugagan`. Holat qoidasi — `schedule.lesson_state` («Hozirgi darslar» bilan bir xil).
   Ustoz ismi fan sarlavhasidan ajratiladi (1-saytda ham, 2-saytda «Fan, Familiya Ism Otasining ismi» ko'rinishida).
 - 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.

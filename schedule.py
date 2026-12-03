@@ -55,7 +55,6 @@ LABELS = {
         "upcoming": "⏳ <i>Rejalashtirilgan</i>",
         "st_live": "🟢 Davom etmoqda",
         "st_live_estimated": "🟢 Davom etmoqda (taxminan)",
-        "st_maybe": "🟡 Ehtimol davom etmoqda",
         "st_waiting": "⏳ Boshlanishi kutilmoqda",
         "st_planned": "⏳ Rejalashtirilgan",
         "st_past": "✓ Tugagan",
@@ -72,7 +71,6 @@ LABELS = {
         "upcoming": "⏳ <i>Запланирован</i>",
         "st_live": "🟢 Идёт",
         "st_live_estimated": "🟢 Идёт (примерно)",
-        "st_maybe": "🟡 Возможно, ещё идёт",
         "st_waiting": "⏳ Ожидается начало",
         "st_planned": "⏳ Запланировано",
         "st_past": "✓ Закончилось",
@@ -415,7 +413,7 @@ def lesson_state(lesson, now=None):
     - 1-sayt, saytdan yangi: saytning belgisi (ws-lesson-live / past) + vaqt; dars eng ko'pi 2 soat 45 daqiqa.
       Vaqti kelgan, lekin sayt hali ochmagan dars — "waiting".
     - 1-sayt, eski keshdan (lesson["stale"]): vaqt bo'yicha; 80 daqiqa ichida "live" (estimated),
-      80 daqiqadan 2:45 gacha "live" (maybe), undan keyin "past".
+      80 daqiqadan 2:45 gacha ham "live" (maybe — faqat ichki belgi, ko'rinishda «taxminan»), keyin "past".
     Darslar ustma-ust tushishi mumkin: boshqa darslarga qaralmaydi.
     """
 
@@ -530,9 +528,7 @@ def _status_text(info, labels):
     state = info["state"] if info else "upcoming"
 
     if state == "live":
-        if info["maybe"]:
-            return labels["st_maybe"]
-
+        # Sayt darsni yopmaguncha (2:45 gacha) dars davom etmoqda deb hisoblanadi — «ehtimol» holati yo'q
         return labels["st_live_estimated"] if info["estimated"] else labels["st_live"]
 
     if state == "waiting":

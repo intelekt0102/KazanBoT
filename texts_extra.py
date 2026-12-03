@@ -108,7 +108,7 @@ EXTRA_TEXTS = {
         "now_checking": "⏳ Ikkala universitet sayti tekshirilmoqda...",
         "now_title": "🟢 <b>Hozir davom etayotgan darslar</b> ({time})",
         "now_none": "Hozir davom etayotgan dars yo‘q.",
-        "now_next": "⏭ Bugungi keyingi dars: <b>{time}</b> — {title} ({left}dan keyin)",
+        "now_next": "⏭ Dars {left}dan keyin boshlanadi: <b>{time}</b> — {title}",
         "now_stale": (
             "⚠️ <b>{sites}</b> hozir javob bermadi. Shu sayt uchun oxirgi saqlangan jadval ishlatildi, "
             "holat dars vaqti bo‘yicha taxminiy."
@@ -238,7 +238,7 @@ EXTRA_TEXTS = {
         "now_checking": "⏳ Проверяю сайты обоих университетов...",
         "now_title": "🟢 <b>Занятия, которые идут сейчас</b> ({time})",
         "now_none": "Сейчас занятий нет.",
-        "now_next": "⏭ Следующее занятие сегодня: <b>{time}</b> — {title} (через {left})",
+        "now_next": "⏭ Занятие начнётся через {left}: <b>{time}</b> — {title}",
         "now_stale": (
             "⚠️ <b>{sites}</b> сейчас не ответил. Для этого сайта использовано последнее сохранённое расписание, "
             "статус приблизительный (по времени занятия)."

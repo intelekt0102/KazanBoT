@@ -21,6 +21,7 @@ from schedule import (
     humanize_minutes,
     current_lessons,
     day_with_date,
+    lesson_title_and_teacher,
     TZ,
 )
 from service import (
@@ -1341,7 +1342,7 @@ async def send_current_lessons(message: Message, lang: str):
 
     if items:
         for item in items:
-            # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)», «🟡 Ehtimol davom etmoqda»
+            # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)»
             parts.append(format_lesson(item["lesson"], lang, show_status=True, now=now))
     else:
         parts.append(texts["now_none"])
@@ -1352,7 +1353,7 @@ async def send_current_lessons(message: Message, lang: str):
             _, lesson, start = upcoming
             parts.append(texts["now_next"].format(
                 time=escape(str(lesson.get("time") or "")),
-                title=escape(str(lesson.get("title") or "")),
+                title=escape(lesson_title_and_teacher(lesson)[0] or ""),
                 left=humanize_minutes((start - now).total_seconds() / 60, lang),
             ))
 
