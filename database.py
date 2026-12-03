@@ -727,11 +727,74 @@ async def list_users(limit=30):
         """, limit)
 
 
-async def get_user_ids(status="approved"):
+# ---------- Admin panel ----------
+
+_USER_FILTERS = {
+    # nomi: (WHERE sharti, tartib)
+    "all": ("TRUE", "created_at DESC"),
+    "pending": ("status = 'pending'", "created_at DESC"),
+    # muddati 7 kun ichida tugaydiganlar va allaqachon tugaganlar
+    "expiring": (
+        "(status = 'expired') OR (status = 'approved' AND access_until IS NOT NULL "
+        "AND access_until <= NOW() + INTERVAL '7 days')",
+        "access_until ASC NULLS LAST",
+    ),
+}
+
+
+async def list_users_page(kind="all", offset=0, limit=10):
+    """Admin panel ro'yxati: (qatorlar, jami soni)."""
+
+    where, order = _USER_FILTERS.get(kind, _USER_FILTERS["all"])
+
     async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT telegram_id FROM users WHERE status = $1", status
-        )
+        total = await conn.fetchval(f"SELECT COUNT(*) FROM users WHERE {where}")
+        rows = await conn.fetch(f"""
+            SELECT telegram_id, full_name, username, status, access_until, access_period
+            FROM users
+            WHERE {where}
+            ORDER BY {order}, telegram_id
+            OFFSET $1 LIMIT $2
+        """, offset, limit)
+
+    return rows, total
+
+
+async def find_users(query, limit=10):
+    """ID, @username yoki ism bo'yicha qidirish."""
+
+    query = (query or "").strip().lstrip("@")
+
+    if not query:
+        return []
+
+    async with pool.acquire() as conn:
+        if query.lstrip("-").isdigit():
+            return await conn.fetch("""
+                SELECT telegram_id, full_name, username, status, access_until, access_period
+                FROM users WHERE telegram_id = $1
+            """, int(query))
+
+        pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+        return await conn.fetch("""
+            SELECT telegram_id, full_name, username, status, access_until, access_period
+            FROM users
+            WHERE username ILIKE $1 OR full_name ILIKE $1
+            ORDER BY created_at DESC
+            LIMIT $2
+        """, pattern, limit)
+
+
+async def get_user_ids(status="approved"):
+    """Shu holatdagi foydalanuvchilar (tasdiqlanganlardan — muddati tugamaganlari)."""
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT telegram_id FROM users
+            WHERE status = $1
+              AND ($1 <> 'approved' OR access_until IS NULL OR access_until > NOW())
+        """, status)
 
     return [row["telegram_id"] for row in rows]
 

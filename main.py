@@ -37,6 +37,7 @@ from scheduler import reminder_loop
 from texts_extra import EXTRA_TEXTS
 import support
 import access
+import admin_panel
 
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -197,6 +198,11 @@ class ConnectStates(StatesGroup):
     waiting_for_password = State()
 
 
+class AdminStates(StatesGroup):
+    find = State()              # admin foydalanuvchini qidiryapti (ID / @username / ism)
+    broadcast = State()         # admin hammaga yuboriladigan matnni yozyapti
+
+
 class SupportStates(StatesGroup):
     chatting = State()          # foydalanuvchi admin bilan suhbatda
     admin_reply = State()       # admin «↩️ Javob berish» bosgan: keyingi xabar o'sha foydalanuvchiga
@@ -303,6 +309,7 @@ MENU_LABELS = {
     "🔐 Подключить аккаунт портала",
     "⏭ Keyingi dars",
     "⏭ Следующее занятие",
+    admin_panel.PANEL_LABEL,
 }
 
 
@@ -318,7 +325,9 @@ def language_keyboard():
     )
 
 
-def main_keyboard(lang):
+def main_keyboard(lang, user_id=None):
+    """Asosiy menyu. Adminga (OWNER_ID) qo'shimcha «🛠 Admin panel» qatori."""
+
     texts = LANGUAGES[lang]
 
     return ReplyKeyboardMarkup(
@@ -343,7 +352,9 @@ def main_keyboard(lang):
                 KeyboardButton(text=texts["change_language"]),
                 KeyboardButton(text=texts["support"])
             ]
-        ],
+        ] + (
+            [[KeyboardButton(text=admin_panel.PANEL_LABEL)]] if user_id == OWNER_ID else []
+        ),
         resize_keyboard=True
     )
 
@@ -396,7 +407,7 @@ async def send_main_menu(message: Message, lang: str):
 
     await message.answer(
         texts["main_menu"],
-        reply_markup=main_keyboard(lang)
+        reply_markup=main_keyboard(lang, message.from_user.id)
     )
 
 
@@ -849,7 +860,7 @@ async def send_main_menu_for_user(telegram_id, lang):
     await bot.send_message(
         telegram_id,
         LANGUAGES[lang]["main_menu"],
-        reply_markup=main_keyboard(lang)
+        reply_markup=main_keyboard(lang, telegram_id)
     )
 
 
@@ -1070,7 +1081,7 @@ async def cancel_connect_handler(
 
     await message.answer(
         LANGUAGES[lang]["support_closed" if is_state(current_state, SupportStates.chatting) else "cancelled"],
-        reply_markup=main_keyboard(lang)
+        reply_markup=main_keyboard(lang, message.from_user.id)
     )
 
 
@@ -1251,7 +1262,7 @@ async def receive_password_handler(
 
         await message.answer(
             LANGUAGES[lang]["main_menu"],
-            reply_markup=main_keyboard(lang)
+            reply_markup=main_keyboard(lang, user_id)
         )
 
         # Profildan ismni fonda olamiz (kutdirmaydi, muvaffaqiyatsiz bo'lsa jim)
@@ -1358,7 +1369,7 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
         texts["moodle_connected"].format(group=escape(group_name), count=this_week)
     )
 
-    await message.answer(texts["main_menu"], reply_markup=main_keyboard(lang))
+    await message.answer(texts["main_menu"], reply_markup=main_keyboard(lang, user_id))
 
     logger.info("do-kazankiu.ru hisobi ulandi (%s). Telegram ID: %s", group_name, user_id)
 
@@ -1782,7 +1793,7 @@ async def send_greeting(message: Message, lang: str):
         LANGUAGES[lang]["greeting_unknown"].format(
             name=escape(message.from_user.full_name)
         ),
-        reply_markup=main_keyboard(lang)
+        reply_markup=main_keyboard(lang, message.from_user.id)
     )
 
 
@@ -1833,7 +1844,7 @@ async def leave_flow(message: Message, state: FSMContext, lang: str):
 
     if is_state(current, SupportStates.chatting):
         # Suhbatdan chiqildi: oddiy menyu qaytadi
-        await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang))
+        await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang, message.from_user.id))
     else:
         await message.answer(LANGUAGES[lang]["cancelled"])
 
@@ -2239,6 +2250,12 @@ async def menu_button_handler(message: Message, state: FSMContext):
     elif message.text == texts["support"]:
         await open_support_chat(message, state, lang)
 
+    elif message.text == admin_panel.PANEL_LABEL:
+        if user_id == OWNER_ID:
+            await message.answer(admin_panel.panel_text(), reply_markup=admin_panel.panel_keyboard())
+        else:
+            await send_greeting(message, lang)
+
     elif message.text == texts["change_language"]:
         await message.answer(
             texts["welcome"].format(
@@ -2415,7 +2432,7 @@ async def support_end_handler(message: Message, state: FSMContext):
     lang = lang if lang in LANGUAGES else "uz"
 
     await state.clear()
-    await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang))
+    await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang, message.from_user.id))
 
 
 async def support_chat_handler(message: Message, state: FSMContext):
@@ -2454,6 +2471,168 @@ async def admin_reply_handler(message: Message, state: FSMContext):
 
 dp.message.register(support_chat_handler, SupportStates.chatting)
 dp.message.register(admin_reply_handler, SupportStates.admin_reply)
+
+
+# ==========================================
+# ADMIN PANEL (tugmalar orqali boshqarish)
+# ==========================================
+
+@dp.message(Command("admin"), F.from_user.id == OWNER_ID)
+async def admin_command(message: Message, state: FSMContext):
+    await leave_flow(message, state, await _admin_lang())
+    await message.answer(admin_panel.panel_text(), reply_markup=admin_panel.panel_keyboard())
+
+
+async def show_user_card(callback, telegram_id):
+    user = await database.get_user(telegram_id)
+
+    if not user:
+        await edit_or_send(callback, "Bunday foydalanuvchi topilmadi.", admin_panel.back_keyboard())
+        return
+
+    text, keyboard = admin_panel.user_card(
+        user,
+        await database.has_kiu_account(telegram_id),
+        await database.has_moodle_account(telegram_id),
+        UNI1_LABEL, UNI2_LABEL,
+    )
+
+    await edit_or_send(callback, text, keyboard)
+
+
+@dp.callback_query(F.data.startswith("adm:"))
+async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
+    if callback.from_user.id != OWNER_ID:
+        await safe_answer(callback, "Bu amal faqat administrator uchun!", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    target = int(parts[2]) if len(parts) == 3 and parts[2].lstrip("-").isdigit() else None
+
+    await safe_answer(callback)
+
+    if action == "menu":
+        await state.clear()
+        await edit_or_send(callback, admin_panel.panel_text(), admin_panel.panel_keyboard())
+
+    elif action == "stats":
+        stats = await database.get_stats()
+        await edit_or_send(
+            callback, admin_panel.stats_text(stats, UNI1_LABEL, UNI2_LABEL), admin_panel.back_keyboard()
+        )
+
+    elif action == "list" and len(parts) == 4 and parts[3].isdigit():
+        kind, page = parts[2], int(parts[3])
+        rows, total = await database.list_users_page(
+            kind, page * admin_panel.PAGE_SIZE, admin_panel.PAGE_SIZE
+        )
+        text, keyboard = admin_panel.list_view(kind, rows, total, page)
+        await edit_or_send(callback, text, keyboard)
+
+    elif action == "u" and target is not None:
+        await show_user_card(callback, target)
+
+    elif action == "term" and target is not None:
+        # Muddat tugmalari (grant:<id>:<muddat>) — tanlangach grant_access_handler ishlaydi
+        user = await database.get_user(target)
+        pending = bool(user) and user["status"] == "pending"
+        keyboard = approval_keyboard(target, with_reject=pending)
+        keyboard.inline_keyboard.append([
+            InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"adm:u:{target}")
+        ])
+        await edit_or_send(callback, "🗓 Foydalanish muddatini tanlang:", keyboard)
+
+    elif action == "block" and target is not None:
+        if target == OWNER_ID:
+            return
+
+        await database.update_user_status(target, "blocked")
+        await show_user_card(callback, target)
+
+    elif action == "msg" and target is not None:
+        # Admin javobi rejimi (admin bilan suhbatdagidek): keyingi matn yoki rasm shu foydalanuvchiga
+        user = await database.get_user(target)
+        name = escape(str((dict(user) if user else {}).get("full_name") or target))
+
+        await state.set_state(SupportStates.admin_reply)
+        await state.update_data(support_target=target)
+        await callback.message.answer(
+            LANGUAGES[await _admin_lang()]["support_admin_prompt"].format(name=name)
+        )
+
+    elif action == "find":
+        await state.set_state(AdminStates.find)
+        await callback.message.answer(
+            "🔍 Foydalanuvchining Telegram ID'si, @username'i yoki ismini yuboring.\nBekor qilish: /cancel"
+        )
+
+    elif action == "bc":
+        await state.set_state(AdminStates.broadcast)
+        await state.update_data(broadcast_text=None)
+        await callback.message.answer(
+            "📣 Barcha faol foydalanuvchilarga yuboriladigan xabar matnini yozing.\nBekor qilish: /cancel"
+        )
+
+    elif action == "bc_go":
+        text = (await state.get_data()).get("broadcast_text")
+        await state.clear()
+
+        if not text:
+            await edit_or_send(callback, "Xabar matni topilmadi. Qaytadan boshlang.", admin_panel.back_keyboard())
+            return
+
+        ids = await database.get_user_ids("approved")
+        start_background(_run_broadcast(ids, text, callback.message))
+        await edit_or_send(
+            callback, f"📣 {len(ids)} ta foydalanuvchiga yuborish boshlandi. Tugagach hisobot beraman."
+        )
+
+    elif action == "bc_no":
+        await state.clear()
+        await edit_or_send(callback, "❌ Xabar yuborish bekor qilindi.", admin_panel.back_keyboard())
+
+
+async def admin_find_handler(message: Message, state: FSMContext):
+    if message.from_user.id != OWNER_ID:
+        await state.clear()
+        return
+
+    query = (message.text or "").strip()
+
+    if not query:
+        await message.answer("Iltimos, ID, @username yoki ismni matn ko‘rinishida yuboring.")
+        return
+
+    rows = await database.find_users(query)
+    text, keyboard = admin_panel.search_view(query, rows)
+
+    if rows:
+        await state.clear()
+
+    await message.answer(text, reply_markup=keyboard)
+
+
+async def admin_broadcast_handler(message: Message, state: FSMContext):
+    if message.from_user.id != OWNER_ID:
+        await state.clear()
+        return
+
+    text = (message.text or "").strip()
+
+    if not text:
+        await message.answer("Faqat matn yuborish mumkin. Xabar matnini yozing yoki /cancel.")
+        return
+
+    await state.update_data(broadcast_text=text)
+    count = len(await database.get_user_ids("approved"))
+    preview, keyboard = admin_panel.broadcast_confirm(text, count)
+
+    await message.answer(preview, reply_markup=keyboard)
+
+
+dp.message.register(admin_find_handler, AdminStates.find)
+dp.message.register(admin_broadcast_handler, AdminStates.broadcast)
 
 
 @dp.callback_query(F.data.startswith("sup:"))
@@ -2610,6 +2789,7 @@ async def main():
         BotCommand(command="support", description="Admin bilan aloqa"),
         BotCommand(command="help", description="Yordam"),
     ])
+    # /admin buyrug'i menyuda ko'rinmaydi (faqat admin uchun): u «🛠 Admin panel» tugmasi bilan ham ochiladi
 
     reminder_task = asyncio.create_task(reminder_loop(bot))
     access_task = asyncio.create_task(access_loop())

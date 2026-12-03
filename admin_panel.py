@@ -1,0 +1,208 @@
+"""
+Admin panel: buyruq yozmasdan, tugmalar orqali boshqarish (faqat OWNER_ID uchun, o'zbek tilida).
+
+«🛠 Admin panel» (admin menyusida) →
+  📊 Statistika · 👥 Foydalanuvchilar · ⏳ Kutayotganlar · ⌛ Muddati tugayotganlar
+  🔍 Foydalanuvchini topish · 📣 Hammaga xabar
+Foydalanuvchi kartochkasi: muddat berish/uzaytirish, bloklash/blokdan chiqarish, xabar yozish.
+
+Bu faylda faqat matn va tugmalar quriladi; handlerlar main.py da («ADMIN PANEL» bo'limi).
+Callback'lar: adm:menu, adm:stats, adm:list:<all|pending|expiring>:<sahifa>, adm:u:<id>,
+adm:block:<id>, adm:term:<id>, adm:msg:<id>, adm:find, adm:bc, adm:bc_go, adm:bc_no.
+"""
+
+from html import escape
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+import access
+
+PANEL_LABEL = "🛠 Admin panel"
+PAGE_SIZE = 10
+
+STATUS_ICONS = {
+    "approved": "✅", "pending": "⏳", "rejected": "❌", "blocked": "🚫", "expired": "⌛",
+}
+
+STATUS_NAMES = {
+    "approved": "faol", "pending": "tasdiq kutmoqda", "rejected": "rad etilgan",
+    "blocked": "bloklangan", "expired": "muddati tugagan",
+}
+
+LIST_TITLES = {
+    "all": "👥 <b>Foydalanuvchilar</b>",
+    "pending": "⏳ <b>Tasdiq kutayotganlar</b>",
+    "expiring": "⌛ <b>Muddati 7 kun ichida tugaydiganlar va tugaganlar</b>",
+}
+
+LIST_EMPTY = {
+    "all": "Foydalanuvchilar yo'q.",
+    "pending": "Tasdiq kutayotgan foydalanuvchi yo'q.",
+    "expiring": "Muddati yaqinda tugaydigan foydalanuvchi yo'q.",
+}
+
+
+def _btn(text, data):
+    return InlineKeyboardButton(text=text, callback_data=data)
+
+
+def panel_text():
+    return "🛠 <b>Admin panel</b>\n\nKerakli bo'limni tanlang:"
+
+
+def panel_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [_btn("📊 Statistika", "adm:stats"), _btn("👥 Foydalanuvchilar", "adm:list:all:0")],
+        [_btn("⏳ Kutayotganlar", "adm:list:pending:0"), _btn("⌛ Muddati tugayotganlar", "adm:list:expiring:0")],
+        [_btn("🔍 Foydalanuvchini topish", "adm:find"), _btn("📣 Hammaga xabar", "adm:bc")],
+    ])
+
+
+def back_keyboard(data="adm:menu"):
+    return InlineKeyboardMarkup(inline_keyboard=[[_btn("⬅️ Orqaga", data)]])
+
+
+def stats_text(stats, uni1_label, uni2_label):
+    by_status = stats["by_status"]
+
+    return (
+        "📊 <b>Statistika</b>\n\n"
+        f"👥 Jami: {sum(by_status.values())}\n"
+        f"✅ Faol: {by_status.get('approved', 0)}\n"
+        f"⏳ Tasdiq kutmoqda: {by_status.get('pending', 0)}\n"
+        f"⌛ Muddati tugagan: {by_status.get('expired', 0)}\n"
+        f"🚫 Bloklangan: {by_status.get('blocked', 0)}\n"
+        f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n\n"
+        f"🔐 {escape(uni1_label)} ga ulanganlar: {stats['connected']}\n"
+        f"🔐 {escape(uni2_label)} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
+        f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
+    )
+
+
+def short_term(row):
+    """Ro'yxat uchun qisqa muddat: «♾», «04.01.2027», bo'sh."""
+
+    if row["status"] not in ("approved", "expired"):
+        return ""
+
+    until = row["access_until"]
+
+    if until is None:
+        return "♾"
+
+    return f"{until.astimezone(access.TZ):%d.%m.%Y}"
+
+
+def user_button_text(row):
+    name = str(row["full_name"] or row["username"] or row["telegram_id"])
+
+    if len(name) > 28:
+        name = name[:27] + "…"
+
+    term = short_term(row)
+    icon = STATUS_ICONS.get(row["status"], "•")
+
+    return f"{icon} {name}" + (f" · {term}" if term else "")
+
+
+def list_view(kind, rows, total, page):
+    """Ro'yxat sahifasi: har bir foydalanuvchi — tugma (bosilsa kartochka ochiladi)."""
+
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    title = LIST_TITLES.get(kind, LIST_TITLES["all"])
+
+    if not rows:
+        return f"{title}\n\n{LIST_EMPTY.get(kind, '')}", back_keyboard()
+
+    text = f"{title}\n\nJami: {total}" + (f" · sahifa {page + 1}/{pages}" if pages > 1 else "")
+
+    keyboard = [[_btn(user_button_text(row), f"adm:u:{row['telegram_id']}")] for row in rows]
+
+    nav = []
+
+    if page > 0:
+        nav.append(_btn("◀️", f"adm:list:{kind}:{page - 1}"))
+
+    if page + 1 < pages:
+        nav.append(_btn("▶️", f"adm:list:{kind}:{page + 1}"))
+
+    if nav:
+        keyboard.append(nav)
+
+    keyboard.append([_btn("⬅️ Orqaga", "adm:menu")])
+
+    return text, InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def search_view(query, rows):
+    if not rows:
+        return (
+            f"🔍 «{escape(query)}» bo'yicha hech kim topilmadi.\n\nYana ID, @username yoki ism yuboring, "
+            "yoki /cancel.",
+            back_keyboard(),
+        )
+
+    keyboard = [[_btn(user_button_text(row), f"adm:u:{row['telegram_id']}")] for row in rows]
+    keyboard.append([_btn("⬅️ Orqaga", "adm:menu")])
+
+    return f"🔍 «{escape(query)}» bo'yicha topildi: {len(rows)}", InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
+    """Foydalanuvchi kartochkasi: ma'lumotlar va amallar."""
+
+    telegram_id = user["telegram_id"]
+    status = user["status"]
+    username = user["username"]
+
+    if status == "approved" and access.is_expired(user):
+        status = "expired"
+
+    if status in ("approved", "expired"):
+        term = access.describe(user["access_period"] or "life", user["access_until"], "uz")
+    else:
+        term = "—"
+
+    sites = [label for label, ok in ((uni1_label, has_kiu), (uni2_label, has_moodle)) if ok]
+    created = user["created_at"]
+
+    lines = [
+        f"👤 <b>{escape(str(user['full_name'] or '-'))}</b>",
+        f"🆔 <code>{telegram_id}</code>" + (f" · @{escape(str(username))}" if username else ""),
+        f"{STATUS_ICONS.get(status, '•')} Holat: {STATUS_NAMES.get(status, status)}",
+        f"🗓 Muddat: {term}",
+        f"🔐 Saytlar: {escape(', '.join(sites)) if sites else 'ulanmagan'}",
+        f"🌐 Til: {user['language']}",
+    ]
+
+    if created:
+        lines.append(f"📅 Ro'yxatdan o'tgan: {created.astimezone(access.TZ):%d.%m.%Y}")
+
+    keyboard = []
+
+    if status == "pending":
+        keyboard.append([_btn("✅ Tasdiqlash (muddat tanlash)", f"adm:term:{telegram_id}")])
+        keyboard.append([_btn("❌ Rad etish", f"reject:{telegram_id}")])
+    elif status == "blocked":
+        keyboard.append([_btn("✅ Blokdan chiqarish (muddat tanlash)", f"adm:term:{telegram_id}")])
+    else:
+        keyboard.append([_btn("🗓 Muddat berish / uzaytirish", f"adm:term:{telegram_id}")])
+
+        if status != "rejected":
+            keyboard.append([_btn("🚫 Bloklash", f"adm:block:{telegram_id}")])
+
+    keyboard.append([_btn("💬 Xabar yozish", f"adm:msg:{telegram_id}")])
+    keyboard.append([_btn("⬅️ Orqaga", "adm:menu")])
+
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def broadcast_confirm(text, count):
+    preview = escape(text if len(text) <= 1500 else text[:1500] + "…")
+
+    return (
+        f"📣 <b>Hammaga xabar</b> — {count} ta faol foydalanuvchiga:\n\n{preview}\n\nYuborilsinmi?",
+        InlineKeyboardMarkup(inline_keyboard=[[
+            _btn("✅ Yuborish", "adm:bc_go"), _btn("❌ Bekor qilish", "adm:bc_no"),
+        ]]),
+    )
