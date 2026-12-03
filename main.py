@@ -458,6 +458,13 @@ async def send_schedule_to_user(
         if current:
             chunks.append(current)
 
+        # Bugungi jadval sarlavhasi sana bilan: «📅 Bugungi darslar (03.12.2026)»
+        if today_only and chunks:
+            title = texts["today_title"].format(
+                date=f"{datetime.now(TZ):%d.%m.%Y}"
+            )
+            chunks[0] = f"{title}\n\n{chunks[0]}"
+
         keyboard = join_keyboard(schedule, lang)
 
         for index, chunk in enumerate(chunks):
