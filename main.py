@@ -20,7 +20,6 @@ from schedule import (
     find_next_lesson,
     humanize_minutes,
     current_lessons,
-    LAST_LESSON_MIN_MINUTES,
     TZ,
 )
 from service import (
@@ -1341,18 +1340,8 @@ async def send_current_lessons(message: Message, lang: str):
 
     if items:
         for item in items:
-            block = format_lesson(item["lesson"], lang)
-
-            if item["overtime"]:
-                block += "\n" + texts["now_overtime"].format(minutes=LAST_LESSON_MIN_MINUTES)
-
-            if item.get("maybe"):
-                block += "\n" + texts["now_maybe"]
-
-            elif item["estimated"]:
-                block += "\n" + texts["now_estimated"]
-
-            parts.append(block)
+            # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)», «🟡 Ehtimol davom etmoqda»
+            parts.append(format_lesson(item["lesson"], lang, show_status=True, now=now))
     else:
         parts.append(texts["now_none"])
 

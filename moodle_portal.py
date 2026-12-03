@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from bs4 import BeautifulSoup
 from dateutil.rrule import rrulestr
 
-from schedule import TZ, DAY_DISPLAY
+from schedule import TZ, DAY_DISPLAY, split_title_teacher, looks_like_name as _looks_like_name
 
 logger = logging.getLogger(__name__)
 
@@ -638,85 +638,6 @@ def _first(event, name):
 
 def _text(event, name):
     return _unescape(_first(event, name)[1]).strip()
-
-
-# ---------- Fan nomi va ustoz ismini ajratish ----------
-
-_TEACHER_LABEL_RE = re.compile(
-    r"(?im)^\s*(?:преподавател[ьи]|учитель|лектор|устоз|ustoz|o['’ʻ`]?qituvchi|teacher)"
-    r"\s*[:：\-–—]\s*(.+?)\s*$"
-)
-_HONORIFIC = r"(?:ustoz|устоз|хазрат|хәзрәт|домла|абый|апа|opa|aka|hazrat|domla)"
-_NAME_WORD = r"[A-ZА-ЯЁЎҚҒҲӘӨҮҖҢҺ][\w'’ʼ\-]*\.?"
-_NAME_RE = re.compile(
-    rf"^(?:{_NAME_WORD}(?:\s*{_NAME_WORD}){{0,3}})(?:\s+{_HONORIFIC})?$", re.IGNORECASE
-)
-_INITIALS_RE = re.compile(r"[A-ZА-ЯЁ]\.\s*[A-ZА-ЯЁ]?\.?")
-
-
-def _looks_like_name(text):
-    text = " ".join((text or "").split())
-
-    if not text or len(text) > 60 or any(char.isdigit() for char in text):
-        return False
-
-    words = text.split()
-
-    if re.search(rf"\b{_HONORIFIC}\b", text, re.IGNORECASE) and len(words) >= 2:
-        return True
-
-    # Har bir so'z bosh harf bilan (yoki initsial): «Иванов И.И.», «Хабибуллин Рустам Рашидович»
-    capitalized = all(word[0].isupper() for word in words)
-
-    if not capitalized:
-        return False
-
-    if _INITIALS_RE.search(text):
-        return True
-
-    # Hammasi katta harf bo'lgan qisqartmalar (ОПД, КИУ) ism emas
-    if any(len(word) > 1 and word.isupper() for word in words):
-        return False
-
-    return 2 <= len(words) <= 4 and bool(_NAME_RE.match(text))
-
-
-def split_title_teacher(summary, description=""):
-    """
-    «Исламское вероучение - Хабибуллин Р.Р.» -> («Исламское вероучение», «Хабибуллин Р.Р.»).
-    Tavsifda «Преподаватель: ...» qatori bo'lsa, ustoz ismi o'sha yerdan olinadi.
-    """
-
-    summary = " ".join((summary or "").split())
-
-    labeled = _TEACHER_LABEL_RE.search(description or "")
-
-    if labeled:
-        return summary, labeled.group(1).strip()
-
-    # Oxiridagi qavs ichida: «Фикх (Иванов И.И.)»
-    match = re.match(r"^(.*?)\s*\(([^()]+)\)\s*$", summary)
-
-    if match and match.group(1) and _looks_like_name(match.group(2)):
-        return match.group(1).strip(), match.group(2).strip()
-
-    # Vergul bilan: «Заучивание Корана (хифз), Фозилов Джололуддин Абдурашидович»
-    if "," in summary:
-        head, _, tail = summary.rpartition(",")
-
-        if head.strip() and _looks_like_name(tail):
-            return head.strip(), tail.strip()
-
-    parts = [part.strip() for part in re.split(r"\s+[-–—|/]\s+", summary) if part.strip()]
-
-    if len(parts) >= 2:
-        if _looks_like_name(parts[-1]):
-            return " - ".join(parts[:-1]), parts[-1]
-
-        if _looks_like_name(parts[0]):
-            return " - ".join(parts[1:]), parts[0]
-
-    return summary, ""
 
 
 # ---------- Takrorlanuvchi darslarni yoyish ----------

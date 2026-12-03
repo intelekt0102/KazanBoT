@@ -109,9 +109,6 @@ EXTRA_TEXTS = {
         "now_title": "🟢 <b>Hozir davom etayotgan darslar</b> ({time})",
         "now_none": "Hozir davom etayotgan dars yo‘q.",
         "now_next": "⏭ Bugungi keyingi dars: <b>{time}</b> — {title} ({left}dan keyin)",
-        "now_estimated": "<i>≈ sayt javob bermadi, holat dars vaqti bo‘yicha taxmin qilindi</i>",
-        "now_overtime": "<i>⏳ {minutes} daqiqadan oshdi, sayt hali «davom etmoqda» deb ko‘rsatmoqda</i>",
-        "now_maybe": "<i>≈ sayt javob bermadi; dars 80 daqiqadan oshgan — ehtimol hali davom etmoqda</i>",
         "now_stale": (
             "⚠️ <b>{sites}</b> hozir javob bermadi. Shu sayt uchun oxirgi saqlangan jadval ishlatildi, "
             "holat dars vaqti bo‘yicha taxminiy."
@@ -242,9 +239,6 @@ EXTRA_TEXTS = {
         "now_title": "🟢 <b>Занятия, которые идут сейчас</b> ({time})",
         "now_none": "Сейчас занятий нет.",
         "now_next": "⏭ Следующее занятие сегодня: <b>{time}</b> — {title} (через {left})",
-        "now_estimated": "<i>≈ сайт не ответил, статус определён по времени занятия</i>",
-        "now_overtime": "<i>⏳ Идёт дольше {minutes} мин, сайт всё ещё показывает «идёт»</i>",
-        "now_maybe": "<i>≈ сайт не ответил; занятие идёт дольше 80 мин — возможно, ещё продолжается</i>",
         "now_stale": (
             "⚠️ <b>{sites}</b> сейчас не ответил. Для этого сайта использовано последнее сохранённое расписание, "
             "статус приблизительный (по времени занятия)."

@@ -48,14 +48,12 @@ LABELS = {
         "live": "🟢 Dars davom etmoqda",
         "past": "✓ Dars o'tib ketgan",
         "upcoming": "⏳ <i>Rejalashtirilgan</i>",
-        "st_live": "hozir davom etmoqda",
-        "st_live_overtime": "davom etmoqda · 80 daqiqadan oshdi",
-        "st_live_estimated": "≈ davom etmoqda (sayt javob bermadi)",
-        "st_maybe": "≈ ehtimol davom etmoqda (sayt javob bermadi)",
-        "st_waiting": "vaqti keldi, hali boshlanmagan",
-        "st_in": "{left}dan keyin",
-        "st_planned": "rejalashtirilgan",
-        "st_past": "tugagan",
+        "st_live": "🟢 Davom etmoqda",
+        "st_live_estimated": "🟢 Davom etmoqda (taxminan)",
+        "st_maybe": "🟡 Ehtimol davom etmoqda",
+        "st_waiting": "⏳ Boshlanishi kutilmoqda",
+        "st_planned": "⏳ Rejalashtirilgan",
+        "st_past": "✓ Tugagan",
         "unknown": "Noma'lum dars",
         "empty": "📭 Hozircha darslar topilmadi.",
         "hours": "soat",
@@ -67,20 +65,97 @@ LABELS = {
         "live": "🟢 Занятие идёт",
         "past": "✓ Урок прошел",
         "upcoming": "⏳ <i>Запланирован</i>",
-        "st_live": "идёт сейчас",
-        "st_live_overtime": "идёт · дольше 80 мин",
-        "st_live_estimated": "≈ идёт (сайт не ответил)",
-        "st_maybe": "≈ возможно, ещё идёт (сайт не ответил)",
-        "st_waiting": "время пришло, ещё не началось",
-        "st_in": "через {left}",
-        "st_planned": "запланировано",
-        "st_past": "закончилось",
+        "st_live": "🟢 Идёт",
+        "st_live_estimated": "🟢 Идёт (примерно)",
+        "st_maybe": "🟡 Возможно, ещё идёт",
+        "st_waiting": "⏳ Ожидается начало",
+        "st_planned": "⏳ Запланировано",
+        "st_past": "✓ Закончилось",
         "unknown": "Неизвестное занятие",
         "empty": "📭 На данный момент занятия не найдены.",
         "hours": "ч",
         "minutes": "мин",
     },
 }
+
+
+# ---------- Fan nomi va ustoz ismini ajratish ----------
+
+_TEACHER_LABEL_RE = re.compile(
+    r"(?im)^\s*(?:преподавател[ьи]|учитель|лектор|устоз|ustoz|o['’ʻ`]?qituvchi|teacher)"
+    r"\s*[:：\-–—]\s*(.+?)\s*$"
+)
+_HONORIFIC = r"(?:ustoz|устоз|хазрат|хәзрәт|домла|абый|апа|opa|aka|hazrat|domla)"
+_NAME_WORD = r"[A-ZА-ЯЁЎҚҒҲӘӨҮҖҢҺ][\w'’ʼ\-]*\.?"
+_NAME_RE = re.compile(
+    rf"^(?:{_NAME_WORD}(?:\s*{_NAME_WORD}){{0,3}})(?:\s+{_HONORIFIC})?$", re.IGNORECASE
+)
+_INITIALS_RE = re.compile(r"[A-ZА-ЯЁ]\.\s*[A-ZА-ЯЁ]?\.?")
+
+
+def looks_like_name(text):
+    text = " ".join((text or "").split())
+
+    if not text or len(text) > 60 or any(char.isdigit() for char in text):
+        return False
+
+    words = text.split()
+
+    if re.search(rf"\b{_HONORIFIC}\b", text, re.IGNORECASE) and len(words) >= 2:
+        return True
+
+    # Har bir so'z bosh harf bilan (yoki initsial): «Иванов И.И.», «Хабибуллин Рустам Рашидович»
+    capitalized = all(word[0].isupper() for word in words)
+
+    if not capitalized:
+        return False
+
+    if _INITIALS_RE.search(text):
+        return True
+
+    # Hammasi katta harf bo'lgan qisqartmalar (ОПД, КИУ) ism emas
+    if any(len(word) > 1 and word.isupper() for word in words):
+        return False
+
+    return 2 <= len(words) <= 4 and bool(_NAME_RE.match(text))
+
+
+def split_title_teacher(summary, description=""):
+    """
+    «Исламское вероучение - Хабибуллин Р.Р.» -> («Исламское вероучение», «Хабибуллин Р.Р.»).
+    Tavsifda «Преподаватель: ...» qatori bo'lsa, ustoz ismi o'sha yerdan olinadi.
+    """
+
+    summary = " ".join((summary or "").split())
+
+    labeled = _TEACHER_LABEL_RE.search(description or "")
+
+    if labeled:
+        return summary, labeled.group(1).strip()
+
+    # Oxiridagi qavs ichida: «Фикх (Иванов И.И.)»
+    match = re.match(r"^(.*?)\s*\(([^()]+)\)\s*$", summary)
+
+    if match and match.group(1) and looks_like_name(match.group(2)):
+        return match.group(1).strip(), match.group(2).strip()
+
+    # Vergul bilan: «Заучивание Корана (хифз), Фозилов Джололуддин Абдурашидович»
+    if "," in summary:
+        head, _, tail = summary.rpartition(",")
+
+        if head.strip() and looks_like_name(tail):
+            return head.strip(), tail.strip()
+
+    parts = [part.strip() for part in re.split(r"\s+[-–—|/]\s+", summary) if part.strip()]
+
+    if len(parts) >= 2:
+        if looks_like_name(parts[-1]):
+            return " - ".join(parts[:-1]), parts[-1]
+
+        if looks_like_name(parts[0]):
+            return " - ".join(parts[1:]), parts[0]
+
+    return summary, ""
 
 
 # ==========================================
@@ -444,78 +519,72 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
 # 4. TELEGRAM UCHUN FORMATLASH
 # ==========================================
 
-def _norm(text):
-    return re.sub(r"[\W_]+", "", str(text or "").lower())
+def _status_text(info, labels):
+    """Holat — qisqa, raqamsiz: «🟢 Davom etmoqda», «⏳ Rejalashtirilgan», «✓ Tugagan»."""
 
-
-def _status_line(lesson, info, labels, lang, now):
-    """Birinchi qator: belgi + vaqt + holat. Masalan: «🟢 <b>18:45</b> · <i>hozir davom etmoqda</i>»."""
-
-    time = escape(str(lesson.get("time") or ""))
     state = info["state"] if info else "upcoming"
 
     if state == "live":
         if info["maybe"]:
-            icon, text = "🟡", labels["st_maybe"]
-        elif info["estimated"]:
-            icon, text = "🟢", labels["st_live_estimated"]
-        elif info["overtime"]:
-            icon, text = "🟢", labels["st_live_overtime"]
-        else:
-            icon, text = "🟢", labels["st_live"]
+            return labels["st_maybe"]
 
-    elif state == "waiting":
-        icon, text = "⏳", labels["st_waiting"]
+        return labels["st_live_estimated"] if info["estimated"] else labels["st_live"]
 
-    elif info:
-        left = (info["start"] - now).total_seconds() / 60
-        icon, text = "⏳", labels["st_in"].format(left=humanize_minutes(left, lang))
+    if state == "waiting":
+        return labels["st_waiting"]
 
-    else:
-        icon, text = "⏳", labels["st_planned"]
+    if state == "past":
+        return labels["st_past"]
 
-    return f"{icon} <b>{time}</b> · <i>{text}</i>"
+    return labels["st_planned"]
+
+
+def lesson_title_and_teacher(lesson):
+    """
+    Fan nomi va ustoz. 1-saytda ustoz ko'pincha fan nomining oxirida turadi
+    («Tajvid amaliy - Sultonbek Ustoz»): u ajratib olinadi va ustoz sifatida shu ism ko'rsatiladi.
+    Sarlavhada ism bo'lmasa — saytdagi «O'qituvchi» maydoni.
+    """
+
+    title = str(lesson.get("title") or "").strip()
+    teacher = str(lesson.get("teacher") or "").strip()
+
+    if lesson.get("source") != "moodle" and title:
+        short, from_title = split_title_teacher(title)
+
+        if from_title:
+            return short, from_title
+
+    return title, teacher
 
 
 def format_lesson(lesson, lang="uz", show_status=False, now=None):
     """
-    Bitta dars. Tartib: vaqt (holat bilan) → fan nomi → ustoz → kurs (fan nomini takrorlamasa) → sayt.
-    show_status=True (bugungi jadval): birinchi qatorda holat; o'tib ketgan dars — bitta ixcham qator.
+    Bitta dars — 3 qator:
+        🕒 <b>18:45</b> — 🟢 Davom etmoqda
+        📘 <b>Amaliy Mabdaul Qiroat</b>
+        👤 Adhamjon Ustoz • uz.do-kazankiu.ru
+    Holat faqat show_status=True (bugungi jadval) bo'lsa; sayt nomi faqat ikkala sayt ulangan bo'lsa.
     """
 
     labels = LABELS.get(lang, LABELS["uz"])
 
     time = escape(str(lesson.get("time") or ""))
-    raw_title = str(lesson.get("title") or labels["unknown"])
-    title = escape(raw_title)
-    course = str(lesson.get("course") or "").strip()
-    teacher = escape(str(lesson.get("teacher") or "").strip())
+    title, teacher = lesson_title_and_teacher(lesson)
+
+    first = f"🕒 <b>{time}</b>" if time else "🕒"
 
     if show_status:
-        now = now or datetime.now(TZ)
-        info = lesson_state(lesson, now)
+        first += f" — {_status_text(lesson_state(lesson, now or datetime.now(TZ)), labels)}"
 
-        # O'tib ketgan dars: bitta qator, ko'zni charchatmasin
-        if info and info["state"] == "past":
-            return f"☑️ <s>{time}</s> · {title} · <i>{labels['st_past']}</i>"
+    lines = [first, f"📘 <b>{escape(title or labels['unknown'])}</b>"]
 
-        lines = [_status_line(lesson, info, labels, lang, now)]
-
-    else:
-        lines = [f"🕒 <b>{time}</b>"] if time else []
-
-    lines.append(f"📘 <b>{title}</b>")
+    details = [escape(part) for part in (teacher, lesson.get("uni")) if part]
 
     if teacher:
-        lines.append(f"👤 {teacher}")
-
-    # Kurs nomi fan nomini takrorlasa (masalan «Tajvid - amaliy» ↔ «Tajvid amaliy») — ko'rsatilmaydi
-    if course and _norm(course) not in _norm(raw_title) and _norm(raw_title) not in _norm(course):
-        lines.append(f"📚 {escape(course)}")
-
-    # Ikkala universitet ulangan bo'lsa: dars qaysi universitetniki
-    if lesson.get("uni"):
-        lines.append(f"🏫 <i>{escape(str(lesson['uni']))}</i>")
+        lines.append("👤 " + " • ".join(details))
+    elif details:
+        lines.append("🏫 " + details[0])
 
     return "\n".join(lines)
 

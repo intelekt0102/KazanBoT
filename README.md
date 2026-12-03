@@ -37,10 +37,15 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (saytdagi jadval tugmasi bilan)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
 - 🚫 Davomat va dars havolalari yo'q: bot faqat jadvalni ko'rsatadi va eslatadi
-- 🗂 Dars ko'rinishi: birinchi qatorda vaqt va holat (`🟢 davom etmoqda`, `⏳ 25 daqiqadan keyin`, `⏳ vaqti keldi`,
-  `🟡 ehtimol davom etmoqda`), keyin fan (qalin), ustoz, kurs (fan nomini takrorlamasa), sayt (ikkalasi ulangan bo'lsa).
-  Tugagan dars bitta ixcham qatorda (`☑️ ~~17:30~~ · Fan · tugagan`). Holat qoidasi — `schedule.lesson_state`
-  («Hozirgi darslar» bilan bir xil). 2-saytda «Fan, Familiya Ism Otasining ismi» ko'rinishidagi sarlavhadan ustoz ajratiladi.
+- 🗂 Dars ko'rinishi — 3 qator, ortiqcha raqamlarsiz:
+  ```
+  🕒 17:30 — ✓ Tugagan
+  📘 Tajvid amaliy
+  👤 Sultonbek Ustoz • uz.do-kazankiu.ru
+  ```
+  Holatlar: `🟢 Davom etmoqda`, `🟢 Davom etmoqda (taxminan)`, `🟡 Ehtimol davom etmoqda`, `⏳ Boshlanishi kutilmoqda`,
+  `⏳ Rejalashtirilgan`, `✓ Tugagan`. Holat qoidasi — `schedule.lesson_state` («Hozirgi darslar» bilan bir xil).
+  Ustoz ismi fan sarlavhasidan ajratiladi (1-saytda ham, 2-saytda «Fan, Familiya Ism Otasining ismi» ko'rinishida).
 - 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
   Darslar ustma-ust tushishi mumkin (oldingisi tugamay keyingisi boshlanadi), shuning uchun bir vaqtda bir nechta
   dars ko'rsatilishi mumkin. 2-saytda kalendardagi aniq boshlanish-tugash vaqti ishlatiladi. 1-saytda (yangi
