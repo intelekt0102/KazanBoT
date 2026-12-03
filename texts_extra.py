@@ -93,7 +93,7 @@ EXTRA_TEXTS = {
             "⚠️ Guruhingiz topildi, lekin «Расписание онлайн занятий» sahifasida Google kalendar "
             "topilmadi yoki u yopiq. Iltimos, administratorga xabar bering."
         ),
-        "wrong_credentials": "❌ Login yoki parol noto‘g‘ri. Iltimos, parolni qayta yuboring.",
+        "wrong_credentials": "❌ Login yoki parol noto‘g‘ri. Iltimos, qaytadan urinib ko‘ring.",
         "connect_error": (
             "⚠️ Universitet saytiga ulanish yoki ma'lumotlarni saqlash vaqtida xatolik yuz berdi. "
             "Iltimos, keyinroq qayta urinib ko‘ring."
@@ -212,7 +212,7 @@ EXTRA_TEXTS = {
             "⚠️ Группа найдена, но на странице «Расписание онлайн занятий» нет Google-календаря "
             "или он закрыт. Пожалуйста, обратитесь к администратору."
         ),
-        "wrong_credentials": "❌ Неверный логин или пароль. Пожалуйста, отправьте пароль ещё раз.",
+        "wrong_credentials": "❌ Неверный логин или пароль. Пожалуйста, попробуйте ещё раз.",
         "connect_error": (
             "⚠️ Произошла ошибка при подключении к сайту университета или сохранении данных. "
             "Попробуйте позже."

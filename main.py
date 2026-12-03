@@ -825,6 +825,17 @@ async def start_connect_handler(
     await send_connected_view(message, lang)
 
 
+async def ask_login_again(message: Message, state: FSMContext, lang: str, uni: int):
+    """Login yoki parol xato: avval login, keyin parol qaytadan so'raladi (rasmsiz)."""
+
+    await state.set_state(ConnectStates.waiting_for_username)
+    await state.update_data(uni=uni, portal_username=None)
+
+    key = "enter_username_moodle" if uni == 2 else "enter_username"
+
+    await message.answer(LANGUAGES[lang][key])
+
+
 async def begin_login(message: Message, state: FSMContext, lang: str, uni: int):
     """Tanlangan universitet uchun login -> parol jarayonini boshlaydi."""
 
@@ -1106,7 +1117,8 @@ async def receive_password_handler(
 
         await status_message.edit_text(LANGUAGES[lang]["wrong_credentials"])
 
-        # FSM holati saqlanadi, foydalanuvchi qayta urinishi mumkin
+        # Login ham xato bo'lishi mumkin: jarayon login bosqichidan qayta boshlanadi
+        await ask_login_again(message, state, lang, uni=1)
 
     except Exception:
         logger.exception(
@@ -1137,8 +1149,10 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
 
     except moodle_portal.MoodleAuthenticationError:
         logger.warning("do-kazankiu.ru login/parolni qabul qilmadi. ID: %s", user_id)
-        # Holat saqlanadi: foydalanuvchi parolni qayta yuborishi mumkin
         await status_message.edit_text(texts["wrong_credentials"])
+
+        # Login ham xato bo'lishi mumkin: jarayon login bosqichidan qayta boshlanadi
+        await ask_login_again(message, state, lang, uni=2)
         return
 
     except moodle_portal.MoodleGroupNotFound:
