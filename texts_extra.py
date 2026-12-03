@@ -86,10 +86,10 @@ EXTRA_TEXTS = {
         ),
         "logged_out_uni": "✅ <b>{uni}</b> saytidan chiqdingiz.",
         "login_intro_moodle": (
-            "<b>do-kazankiu.ru</b> (Центр электронного обучения) saytidagi profilingizga ulanamiz. "
-            "Bot guruhingiz sahifasidagi Google kalendardan dars jadvalingizni o‘qiydi."
+            "Darslar haqidagi ma’lumotlarni olish uchun do-kazankiu.ru saytidagi "
+            "shaxsiy profilingizga ulanishingiz zarur!"
         ),
-        "enter_username_moodle": "👤 do-kazankiu.ru saytidagi loginingizni kiriting (masalan: ism.familiya):",
+        "enter_username_moodle": "📧 Loginingizni kiriting:",
         "moodle_checking": "⏳ do-kazankiu.ru saytiga ulanmoqda, guruhingiz va kalendaringiz qidirilmoqda...",
         "moodle_connected": (
             "✅ <b>do-kazankiu.ru saytiga muvaffaqiyatli ulandingiz!</b>\n\n"
@@ -216,10 +216,10 @@ EXTRA_TEXTS = {
         ),
         "logged_out_uni": "✅ Вы вышли с сайта <b>{uni}</b>.",
         "login_intro_moodle": (
-            "Подключаемся к вашему профилю на сайте <b>do-kazankiu.ru</b> (Центр электронного обучения). "
-            "Бот будет читать расписание из Google-календаря на странице вашей группы."
+            "Чтобы получать информацию о занятиях, необходимо подключиться к вашему "
+            "личному профилю на сайте do-kazankiu.ru!"
         ),
-        "enter_username_moodle": "👤 Введите ваш логин на сайте do-kazankiu.ru (например: imya.familiya):",
+        "enter_username_moodle": "📧 Введите ваш логин:",
         "moodle_checking": "⏳ Подключение к do-kazankiu.ru, ищем вашу группу и календарь...",
         "moodle_connected": (
             "✅ <b>Вы успешно подключились к do-kazankiu.ru!</b>\n\n"

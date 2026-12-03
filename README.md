@@ -56,6 +56,7 @@ darslar uchun Meet havolasini bermaydi — «Saytdagi jadval» tugmasi guruhning
 | `PORTAL_HTTP` | (ixtiyoriy) `0` — HTTP-kirishni o'chirib, faqat Chromium ishlatadi |
 | `LOGIN_IMAGE_PATH` | (ixtiyoriy) kirish rasmi yo'li. Standart: `reply_images.webp` (yoki `.jpg/.png`) — `main.py` bilan bir papkada |
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
+| `LOGIN_IMAGE2_PATH` | (ixtiyoriy) do-kazankiu.ru ga kirish rasmi yo'li. Standart: `reply_images2.png` (yoki `.jpg/.jpeg/.webp`) — `main.py` bilan bir papkada |
 | `MOODLE_BASE_URL` | (ixtiyoriy) ikkinchi sayt manzili, standart `https://do-kazankiu.ru` |
 | `MOODLE_DIRECT_MEET` | (ixtiyoriy) `1` — ikkinchi sayt darslarida kalendardagi Meet havolasini tugma sifatida beradi |
 | `UNI1_LABEL` / `UNI2_LABEL` | (ixtiyoriy) darslardagi sayt belgisi, standart `uz.do-kazankiu.ru` / `do-kazankiu.ru` |

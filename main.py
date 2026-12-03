@@ -732,47 +732,65 @@ LOGIN_IMAGE_NAMES = (
     "reply_images.png",
 )
 
-_login_image_cache = {}  # Telegram file_id: rasm qayta yuklanmasin
+# Ikkinchi sayt (do-kazankiu.ru) uchun alohida rasm. Boshqa joyda bo'lsa: LOGIN_IMAGE2_PATH
+LOGIN_IMAGE2_NAMES = (
+    "reply_images2.png",
+    "reply_images2.jpg",
+    "reply_images2.jpeg",
+    "reply_images2.webp",
+)
+
+# Har bir sayt: (rasm nomlari, yo'l ko'rsatiladigan o'zgaruvchi, izoh matni kaliti)
+LOGIN_INTROS = {
+    1: (LOGIN_IMAGE_NAMES, "LOGIN_IMAGE_PATH", "login_intro"),
+    2: (LOGIN_IMAGE2_NAMES, "LOGIN_IMAGE2_PATH", "login_intro_moodle"),
+}
+
+_login_image_cache = {}  # Telegram file_id (har bir sayt uchun alohida): rasm qayta yuklanmasin
 
 
-def find_login_images():
+def find_login_images(uni=1):
+    names, env_name, _ = LOGIN_INTROS[uni]
+
     candidates = []
 
-    custom = os.getenv("LOGIN_IMAGE_PATH")
+    custom = os.getenv(env_name)
 
     if custom:
         candidates.append(custom)
 
     for folder in (BASE_DIR, os.path.join(BASE_DIR, "images"), os.path.join(BASE_DIR, "assets")):
-        for name in LOGIN_IMAGE_NAMES:
+        for name in names:
             candidates.append(os.path.join(folder, name))
 
     return [path for path in candidates if os.path.isfile(path)]
 
 
-async def send_login_intro(message: Message, lang: str):
+async def send_login_intro(message: Message, lang: str, uni: int = 1):
     """
-    Tizimga kirishdan oldin: rasm + «Ushbu botdan foydalanish uchun saytdagi shaxsiy
-    profilingizga ulanishingiz zarur!». Rasm topilmasa yoki yuborib bo'lmasa, faqat matn.
+    Tizimga kirishdan oldin: rasm + izoh («... shaxsiy profilingizga ulanishingiz zarur!»).
+    Har bir sayt o'z rasmi va matni bilan. Rasm topilmasa yoki yuborib bo'lmasa, faqat matn.
     """
 
-    caption = LANGUAGES[lang]["login_intro"]
+    caption = LANGUAGES[lang][LOGIN_INTROS[uni][2]]
 
-    file_id = _login_image_cache.get("file_id")
+    cache_key = "file_id" if uni == 1 else f"file_id_{uni}"
+
+    file_id = _login_image_cache.get(cache_key)
 
     if file_id:
         try:
             await message.answer_photo(file_id, caption=caption)
             return
         except Exception:
-            _login_image_cache.pop("file_id", None)
+            _login_image_cache.pop(cache_key, None)
 
-    for path in find_login_images():
+    for path in find_login_images(uni):
         try:
             sent = await message.answer_photo(FSInputFile(path), caption=caption)
 
             try:
-                _login_image_cache["file_id"] = sent.photo[-1].file_id
+                _login_image_cache[cache_key] = sent.photo[-1].file_id
             except Exception:
                 pass
 
@@ -816,7 +834,8 @@ async def begin_login(message: Message, state: FSMContext, lang: str, uni: int):
     await state.update_data(uni=uni)
 
     if uni == 2:
-        await message.answer(LANGUAGES[lang]["login_intro_moodle"])
+        # 1) rasm + izoh, 2) login so'rovi; login kiritilgach 3) parol so'raladi
+        await send_login_intro(message, lang, uni=2)
         await message.answer(LANGUAGES[lang]["enter_username_moodle"])
         return
 
