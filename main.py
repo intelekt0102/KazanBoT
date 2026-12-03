@@ -1584,7 +1584,8 @@ def settings_text(settings, lang):
     text = texts["settings_text"].format(
         rem=texts["on"] if settings["reminders_enabled"] else texts["off"],
         min=settings["remind_minutes"],
-        dig=texts["on"] if settings["morning_digest"] else texts["off"]
+        dig=texts["on"] if settings["morning_digest"] else texts["off"],
+        start=texts["on"] if settings.get("start_alerts", True) else texts["off"],
     )
 
     # Foydalanish muddati (admin bergan): «1 oy — 04.01.2027 01:25 gacha» yoki «umrbod»
@@ -1621,6 +1622,10 @@ def settings_keyboard(settings, lang):
         [InlineKeyboardButton(
             text=f"{texts['set_digest']}: {dig_mark}",
             callback_data="set:dig"
+        )],
+        [InlineKeyboardButton(
+            text=f"{texts['set_start']}: {'✅' if settings.get('start_alerts', True) else '❌'}",
+            callback_data="set:start"
         )],
     ])
 
@@ -1685,6 +1690,11 @@ async def settings_callback(callback: CallbackQuery):
     elif action == "dig":
         await database.update_user_settings(
             user_id, morning_digest=not settings["morning_digest"]
+        )
+
+    elif action == "start":
+        await database.update_user_settings(
+            user_id, start_alerts=not settings.get("start_alerts", True)
         )
 
     elif action == "min" and len(parts) == 3 and parts[2].isdigit():

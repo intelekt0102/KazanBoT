@@ -63,7 +63,8 @@ async def connect_db():
                 ADD COLUMN IF NOT EXISTS reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 ADD COLUMN IF NOT EXISTS remind_minutes INTEGER NOT NULL DEFAULT 10,
                 ADD COLUMN IF NOT EXISTS morning_digest BOOLEAN NOT NULL DEFAULT FALSE,
-                ADD COLUMN IF NOT EXISTS portal_first_name TEXT
+                ADD COLUMN IF NOT EXISTS portal_first_name TEXT,
+                ADD COLUMN IF NOT EXISTS start_alerts BOOLEAN NOT NULL DEFAULT TRUE
         """)
 
         # Jadval keshi qaysi tilda olingan (til almashganda qayta olish uchun)
@@ -347,6 +348,7 @@ DEFAULT_SETTINGS = {
     "reminders_enabled": True,
     "remind_minutes": 10,
     "morning_digest": False,
+    "start_alerts": True,
 }
 
 _SETTING_FIELDS = set(DEFAULT_SETTINGS)
@@ -355,7 +357,8 @@ _SETTING_FIELDS = set(DEFAULT_SETTINGS)
 async def get_user_settings(telegram_id):
     async with pool.acquire() as conn:
         row = await conn.fetchrow("""
-            SELECT reminders_enabled, remind_minutes, morning_digest, access_until, access_period
+            SELECT reminders_enabled, remind_minutes, morning_digest, start_alerts,
+                   access_until, access_period
             FROM users
             WHERE telegram_id = $1
         """, telegram_id)
@@ -411,11 +414,11 @@ async def get_notification_targets():
     async with pool.acquire() as conn:
         return await conn.fetch("""
             SELECT u.telegram_id, u.language, u.reminders_enabled,
-                   u.remind_minutes, u.morning_digest
+                   u.remind_minutes, u.morning_digest, u.start_alerts
             FROM users u
             WHERE u.status = 'approved'
               AND (u.access_until IS NULL OR u.access_until > NOW())
-              AND (u.reminders_enabled OR u.morning_digest)
+              AND (u.reminders_enabled OR u.morning_digest OR u.start_alerts)
               AND (
                   EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
                   OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)

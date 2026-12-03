@@ -27,10 +27,14 @@ EXTRA_TEXTS = {
             "⚙️ <b>Sozlamalar</b>\n\n"
             "🔔 Eslatmalar: <b>{rem}</b>\n"
             "⏱ Dars boshlanishidan <b>{min} daqiqa</b> oldin eslataman\n"
-            "🌅 Ertalabki jadval (07:00): <b>{dig}</b>"
+            "🌅 Ertalabki jadval (07:00): <b>{dig}</b>\n"
+            "🟢 Dars boshlanganda xabar: <b>{start}</b>"
         ),
         "set_reminders": "🔔 Eslatmalar",
         "set_digest": "🌅 Ertalabki jadval",
+        "set_start": "🟢 Dars boshlanganda",
+        "started_title": "🟢 <b>DARS BOSHLANDI!</b>",
+        "started_estimated": "<i>≈ Sayt javob bermadi — dars jadvaldagi vaqt bo‘yicha boshlangan deb hisoblandi.</i>",
         "min_short": "daq",
         "on": "yoqilgan",
         "off": "o‘chirilgan",
@@ -195,10 +199,14 @@ EXTRA_TEXTS = {
             "⚙️ <b>Настройки</b>\n\n"
             "🔔 Напоминания: <b>{rem}</b>\n"
             "⏱ Напоминаю за <b>{min} мин</b> до начала занятия\n"
-            "🌅 Утреннее расписание (07:00): <b>{dig}</b>"
+            "🌅 Утреннее расписание (07:00): <b>{dig}</b>\n"
+            "🟢 Сообщение о начале занятия: <b>{start}</b>"
         ),
         "set_reminders": "🔔 Напоминания",
         "set_digest": "🌅 Утреннее расписание",
+        "set_start": "🟢 При начале занятия",
+        "started_title": "🟢 <b>ЗАНЯТИЕ НАЧАЛОСЬ!</b>",
+        "started_estimated": "<i>≈ Сайт не ответил — начало определено по времени в расписании.</i>",
         "min_short": "мин",
         "on": "включены",
         "off": "выключены",

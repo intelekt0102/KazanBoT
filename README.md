@@ -53,6 +53,13 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   jadvalida (60 kundan keyin tozalanadi), shuning uchun bot qayta ishga tushsa ham «Reply» ishlaydi.
   Bir vaqtda ko'p yozilsa: «Reply» har doim tugma bilan tanlangan foydalanuvchidan ustun; Telegram cheklovi (429)
   bo'lsa, bot aytilgan vaqtni kutib qayta yuboradi (4 urinish, har biri ko'pi bilan 30 soniya).
+- 🟢 «DARS BOSHLANDI!» xabari (sozlamada o'chirsa bo'ladi, standart — yoqilgan): ostida boshlangan darslar
+  ro'yxati (bir vaqtda boshlanganlari — bitta xabarda) va saytdagi jadval tugmalari. Qayerdan biladi:
+  do-kazankiu.ru — Google Calendar'dagi aniq vaqt; uz.do-kazankiu.ru — sayt darsni «davom etmoqda»
+  (`ws-lesson-live`) deb belgilaganda: dars vaqti kelganda bot shu talabaning jadvalini har 2 daqiqada
+  (20 daqiqadan keyin — har 5 daqiqada) tekshiradi, ustoz kechiksa ham 60 daqiqagacha kutadi. Sayt javob bermasa
+  yoki login xato bo'lsa — jadvaldagi vaqt bo'yicha «≈» izohi bilan (10 daqiqagacha). Oldindan eslatma yoqilgan
+  bo'lsa, dars vaqti o'tib ketgan «🔔 Dars boshlandi» eslatmasi yuborilmaydi (takror bo'lmasin).
 - 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
   Darslar ustma-ust tushishi mumkin (oldingisi tugamay keyingisi boshlanadi), shuning uchun bir vaqtda bir nechta
   dars ko'rsatilishi mumkin. 2-saytda kalendardagi aniq boshlanish-tugash vaqti ishlatiladi. 1-saytda (yangi
