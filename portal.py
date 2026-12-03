@@ -41,11 +41,14 @@ def get_login_url(lang="uz"):
     return f"{BASE_URL}/{lang}/auth"
 
 
-def get_schedule_url(lang="uz"):
+def get_schedule_url(lang="uz", week=0):
     if lang not in ("uz", "ru"):
         lang = "uz"
 
-    return f"{BASE_URL}/{lang}/profile/lesson-schedule"
+    url = f"{BASE_URL}/{lang}/profile/lesson-schedule"
+
+    # week: 0 = joriy hafta, 1 = keyingi hafta
+    return f"{url}?week={int(week)}" if week else url
 
 
 # ==========================================
@@ -85,7 +88,7 @@ def is_login_form_visible(page):
 # 4. PORTALGA ULANISH
 # ==========================================
 
-def get_portal_schedule_sync(username, password, lang="uz"):
+def get_portal_schedule_sync(username, password, lang="uz", week=0):
     """
     Universitet portaliga foydalanuvchi login-paroli orqali kiradi
     va shaxsiy dars jadvalining HTML kodini qaytaradi.
@@ -125,7 +128,7 @@ def get_portal_schedule_sync(username, password, lang="uz"):
 
                 page.set_default_timeout(15000)
 
-                schedule_url = get_schedule_url(lang)
+                schedule_url = get_schedule_url(lang, week)
                 login_url = get_login_url(lang)
 
                 # ==========================================
@@ -281,7 +284,7 @@ _HTTP_RETRY_AFTER_SECONDS = 1800
 _http_disabled_until = 0.0
 
 
-async def get_portal_schedule(username, password, lang="uz"):
+async def get_portal_schedule(username, password, lang="uz", week=0):
     """
     1) Tez yo'l: brauzersiz HTTP-kirish (~1 soniya, xotira deyarli yo'q).
     2) Zaxira: Playwright (Chromium). Login/parol xatosini aynan shu yo'l aniqlaydi.
@@ -296,7 +299,7 @@ async def get_portal_schedule(username, password, lang="uz"):
 
     if use_http:
         try:
-            return await portal_http.get_schedule_html(username, password, lang)
+            return await portal_http.get_schedule_html(username, password, lang, week)
 
         except Exception as error:
             logger.info("HTTP-kirish o'xshamadi, Playwright'ga o'tilmoqda: %s", error)
@@ -306,7 +309,8 @@ async def get_portal_schedule(username, password, lang="uz"):
             get_portal_schedule_sync,
             username,
             password,
-            lang
+            lang,
+            week
         )
 
     # HTTP o'xshamadi, Playwright esa ishladi -> muammo parolda emas, HTTP usulida.

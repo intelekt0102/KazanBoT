@@ -126,10 +126,8 @@ def _lesson_keyboard(lesson, lang):
             )
         ])
 
-    elif lesson.get("meet_link"):
-        rows.append([
-            InlineKeyboardButton(text=texts["btn_meet"], url=lesson["meet_link"])
-        ])
+    # Davomatsiz darsga kirish taqiqlangan: davomat belgilanmaguncha
+    # to'g'ridan-to'g'ri Meet havolasi HECH QACHON berilmaydi.
 
     rows.append([
         InlineKeyboardButton(text=texts["btn_portal"], url=get_schedule_url(lang))
@@ -151,6 +149,9 @@ async def send_reminder(bot, telegram_id, lang, item):
 
     if not lesson.get("meet_link"):
         body += "\n\n" + texts["no_link_hint"]
+
+    elif not (lesson.get("visit_id") or lesson.get("lesson_id")):
+        body += "\n\n" + texts["join_via_site"]
 
     await _send(
         bot,

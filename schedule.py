@@ -262,6 +262,20 @@ def get_today_schedule(schedule, lang="uz", now=None):
     return []
 
 
+def get_tomorrow_schedule(schedule, now=None):
+    """Ertangi kunni [day] ko'rinishida qaytaradi (yo'q bo'lsa [])."""
+
+    now = now or datetime.now(TZ)
+
+    tomorrow = (now + timedelta(days=1)).weekday()
+
+    for day in schedule or []:
+        if day_index(day.get("day")) == tomorrow:
+            return [day]
+
+    return []
+
+
 def find_next_lesson(schedule, now=None):
     """Hozirdan keyingi eng yaqin dars: (kun, dars, boshlanish vaqti) yoki None."""
 
@@ -324,7 +338,7 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
 # 4. TELEGRAM UCHUN FORMATLASH
 # ==========================================
 
-def format_lesson(lesson, lang="uz", show_status=False, with_link=True):
+def format_lesson(lesson, lang="uz", show_status=False, with_link=False):
 
     labels = LABELS.get(lang, LABELS["uz"])
 

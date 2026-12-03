@@ -114,3 +114,24 @@ async def get_student_schedule_data(
                 return cached["data"], True, True
 
             raise
+
+
+async def fetch_schedule_for_week(telegram_id, lang="uz", week=1):
+    """
+    Boshqa hafta jadvali (masalan yakshanba kuni ertangi dars — keyingi hafta dushanbasi).
+    Keshlanmaydi: faqat kerak bo'lganda olinadi.
+    """
+
+    credentials = await database.get_student_credentials(telegram_id)
+
+    if not credentials:
+        raise ValueError("Hisob ulanmagan.")
+
+    page_html = await get_portal_schedule(
+        username=credentials["username"],
+        password=credentials["password"],
+        lang=lang,
+        week=week
+    )
+
+    return parse_schedule(page_html)

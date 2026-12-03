@@ -42,8 +42,12 @@ def login_url(lang="uz"):
     return f"{BASE_URL}/{_lang(lang)}/auth"
 
 
-def schedule_url(lang="uz"):
-    return f"{BASE_URL}/{_lang(lang)}/profile/lesson-schedule"
+def schedule_url(lang="uz", week=0):
+    """week: 0 = joriy hafta, 1 = keyingi hafta, -1 = oldingi hafta."""
+
+    url = f"{BASE_URL}/{_lang(lang)}/profile/lesson-schedule"
+
+    return f"{url}?week={int(week)}" if week else url
 
 
 def _open(opener, url, data=None, headers=None):
@@ -112,7 +116,7 @@ def _candidate_actions(login_html, lang):
     return unique
 
 
-def _login_sync(opener, username, password, lang):
+def _login_sync(opener, username, password, lang, week=0):
     """Kiradi va dars jadvali HTML'ini qaytaradi."""
 
     try:
@@ -138,7 +142,7 @@ def _login_sync(opener, username, password, lang):
             except urllib.error.HTTPError:
                 continue
 
-            schedule_html = _open(opener, schedule_url(lang))
+            schedule_html = _open(opener, schedule_url(lang, week))
 
             if _has_schedule(schedule_html):
                 return schedule_html
@@ -149,8 +153,8 @@ def _login_sync(opener, username, password, lang):
     raise HttpLoginFailed("Jadval sahifasi ochilmadi.")
 
 
-def get_schedule_html_sync(username, password, lang="uz"):
-    return _login_sync(_new_opener(), username, password, lang)
+def get_schedule_html_sync(username, password, lang="uz", week=0):
+    return _login_sync(_new_opener(), username, password, lang, week)
 
 
 def visit_online_lesson_sync(username, password, lesson_id, lang="uz"):
@@ -218,8 +222,10 @@ async def get_first_name(username, password):
     return await asyncio.to_thread(get_first_name_sync, username, password)
 
 
-async def get_schedule_html(username, password, lang="uz"):
-    return await asyncio.to_thread(get_schedule_html_sync, username, password, lang)
+async def get_schedule_html(username, password, lang="uz", week=0):
+    return await asyncio.to_thread(
+        get_schedule_html_sync, username, password, lang, week
+    )
 
 
 async def visit_online_lesson(username, password, lesson_id, lang="uz"):

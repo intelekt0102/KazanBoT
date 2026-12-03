@@ -2,13 +2,14 @@
 
 EXTRA_TEXTS = {
     "uz": {
-        "next": "⏭ Keyingi dars",
+        "tomorrow": "⏭ Ertangi dars",
         "settings": "⚙️ Sozlamalar",
         "loading": "⏳ Yuklanmoqda...",
         "connect_first": "🔐 Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
-        "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nPortal hisobingizni tekshiring yoki keyinroq urinib ko‘ring.",
-        "no_next_lesson": "📭 Bu hafta boshqa dars qolmadi.",
-        "next_title": "⏭ <b>Keyingi dars</b>\n📅 {day} • {delta} qoldi",
+        "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
+        "tomorrow_title": "⏭ <b>Ertangi darslar</b> ({date})",
+        "no_tomorrow_lessons": "📭 Ertaga dars yo‘q.",
+        "join_via_site": "ℹ️ Davomatdan o‘tish va darsga kirish uchun saytga kiring.",
         "settings_title": "⚙️ <b>Sozlamalar</b>",
         "settings_text": (
             "⚙️ <b>Sozlamalar</b>\n\n"
@@ -23,7 +24,7 @@ EXTRA_TEXTS = {
         "on": "yoqilgan",
         "off": "o‘chirilgan",
         "delete_confirm": (
-            "🗑 Portal login-parolingiz va saqlangan jadvalingiz bazadan "
+            "🗑 Saytdagi login-parolingiz va saqlangan jadvalingiz bazadan "
             "to‘liq o‘chiriladi, eslatmalar to‘xtaydi.\n\nDavom etamizmi?"
         ),
         "delete_yes": "✅ Ha, o‘chirish",
@@ -32,8 +33,8 @@ EXTRA_TEXTS = {
         "remind_in": "⏰ <b>Dars {n} daqiqadan keyin boshlanadi!</b>",
         "remind_started": "🔔 <b>Dars boshlandi!</b>",
         "btn_meet": "🎥 Darsga kirish",
-        "btn_portal": "🌐 Portal jadvali",
-        "no_link_hint": "ℹ️ Dars havolasi portalda hali ko‘rinmayapti. Pastdagi tugma orqali portalga kiring.",
+        "btn_portal": "🌐 Saytdagi jadval",
+        "no_link_hint": "ℹ️ Dars havolasi saytda hali ko‘rinmayapti. Pastdagi tugma orqali saytga kiring.",
         "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
         "generic_error": "⚠️ Xatolik yuz berdi. Iltimos, birozdan keyin qayta urinib ko‘ring.",
         "greeting_unknown": "👋 Assalomu alaykum, {name}!\n\nBotga xush kelibsiz! Quyidagi tugmalardan birini tanlang:",
@@ -53,8 +54,8 @@ EXTRA_TEXTS = {
         "join_ok": "✅ Davomat belgilandi. Darsga kirish uchun tugmani bosing:",
         "join_failed": (
             "⚠️ Davomatni avtomatik belgilab bo‘lmadi{err}.\n\n"
-            "Davomat hisoblanishi uchun brauser orqali saytga kiring. "
-            "Meet havolasi ham quyida:"
+            "Davomatsiz darsga kirish mumkin emas. Davomatdan o‘tish va darsga kirish uchun "
+            "brauzer orqali saytga kiring."
         ),
         "btn_open_meet": "🎥 Meet'ni ochish",
         "auth_failed": (
@@ -68,7 +69,7 @@ EXTRA_TEXTS = {
             "havola bilan eslatma yuboradi.\n\n"
             "<b>Buyruqlar</b>\n"
             "/today — bugungi darslar\n"
-            "/next — keyingi dars\n"
+            "/tomorrow — ertangi darslar\n"
             "/week — haftalik jadval\n"
             "/settings — eslatma sozlamalari\n"
             "/connect — tizimga kirish/chiqish\n"
@@ -77,13 +78,14 @@ EXTRA_TEXTS = {
         ),
     },
     "ru": {
-        "next": "⏭ Следующее занятие",
+        "tomorrow": "⏭ Занятия на завтра",
         "settings": "⚙️ Настройки",
         "loading": "⏳ Загрузка...",
-        "connect_first": "🔐 Сначала войдите в аккаунт портала кнопкой «🔐 Вход/выход».",
+        "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
-        "no_next_lesson": "📭 На этой неделе занятий больше нет.",
-        "next_title": "⏭ <b>Следующее занятие</b>\n📅 {day} • осталось {delta}",
+        "tomorrow_title": "⏭ <b>Занятия на завтра</b> ({date})",
+        "no_tomorrow_lessons": "📭 Завтра занятий нет.",
+        "join_via_site": "ℹ️ Чтобы отметить посещение и войти на занятие, зайдите на сайт.",
         "settings_title": "⚙️ <b>Настройки</b>",
         "settings_text": (
             "⚙️ <b>Настройки</b>\n\n"
@@ -98,7 +100,7 @@ EXTRA_TEXTS = {
         "on": "включены",
         "off": "выключены",
         "delete_confirm": (
-            "🗑 Логин и пароль от портала и сохранённое расписание будут полностью "
+            "🗑 Логин и пароль от сайта и сохранённое расписание будут полностью "
             "удалены из базы, напоминания прекратятся.\n\nПродолжить?"
         ),
         "delete_yes": "✅ Да, удалить",
@@ -107,8 +109,8 @@ EXTRA_TEXTS = {
         "remind_in": "⏰ <b>Занятие начнётся через {n} мин.!</b>",
         "remind_started": "🔔 <b>Занятие началось!</b>",
         "btn_meet": "🎥 Войти на занятие",
-        "btn_portal": "🌐 Расписание на портале",
-        "no_link_hint": "ℹ️ Ссылка на занятие пока не появилась на портале. Зайдите на портал кнопкой ниже.",
+        "btn_portal": "🌐 Расписание на сайте",
+        "no_link_hint": "ℹ️ Ссылка на занятие пока не появилась на сайте. Зайдите на сайт кнопкой ниже.",
         "digest_title": "🌅 <b>Доброе утро! Ваши занятия на сегодня:</b>",
         "generic_error": "⚠️ Произошла ошибка. Пожалуйста, попробуйте ещё раз немного позже.",
         "greeting_unknown": "👋 Здравствуйте, {name}!\n\nДобро пожаловать в бот! Выберите одну из кнопок ниже:",
@@ -128,8 +130,8 @@ EXTRA_TEXTS = {
         "join_ok": "✅ Посещение отмечено. Нажмите кнопку, чтобы войти на занятие:",
         "join_failed": (
             "⚠️ Не удалось автоматически отметить посещение{err}.\n\n"
-            "Чтобы посещение засчиталось, войдите через кнопку «Войти на занятие» в расписании на портале. "
-            "Ссылка на Meet ниже:"
+            "Вход на занятие без отметки посещения запрещён. Чтобы отметить посещение "
+            "и войти на занятие, зайдите на сайт через браузер."
         ),
         "btn_open_meet": "🎥 Открыть Meet",
         "auth_failed": (
@@ -138,11 +140,11 @@ EXTRA_TEXTS = {
         ),
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
-            "Читает ваше расписание на университетском портале и присылает напоминание "
+            "Читает ваше расписание на сайте университета и присылает напоминание "
             "со ссылкой перед началом занятия.\n\n"
             "<b>Команды</b>\n"
             "/today — занятия на сегодня\n"
-            "/next — следующее занятие\n"
+            "/tomorrow — занятия на завтра\n"
             "/week — расписание на неделю\n"
             "/settings — настройки напоминаний\n"
             "/connect — вход/выход\n"

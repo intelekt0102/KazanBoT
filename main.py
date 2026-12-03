@@ -16,11 +16,16 @@ from schedule import (
     format_schedule,
     format_lesson,
     get_today_schedule,
+    get_tomorrow_schedule,
     find_next_lesson,
     humanize_minutes,
     TZ,
 )
-from service import get_student_schedule_data, load_cached_schedule
+from service import (
+    get_student_schedule_data,
+    load_cached_schedule,
+    fetch_schedule_for_week,
+)
 import portal_http
 from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
@@ -204,7 +209,7 @@ LANGUAGES = {
         "refresh": "🔄 Jadvalni yangilash",
         "help": "ℹ️ Yordam",
         "change_language": "🌐 Tilni o‘zgartirish",
-        "help_text": "Botdan foydalanish uchun avval universitet portalidagi hisobingizni ulang. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
+        "help_text": "Botdan foydalanish uchun avval universitet saytidagi hisobingizga kiring. Shundan so‘ng bugungi yoki haftalik dars jadvalingizni ko‘rishingiz mumkin.",
         "connect": "🔐 Tizimga kirish/chiqish",
         "enter_username": (
             "🔑 Universitet saytidagi shaxsiy loginingizni yuboring:\n\n"
@@ -239,7 +244,7 @@ LANGUAGES = {
         "refresh": "🔄 Обновить расписание",
         "help": "ℹ️ Помощь",
         "change_language": "🌐 Изменить язык",
-        "help_text": "Чтобы пользоваться ботом, сначала подключите свой аккаунт университетского портала. После этого вы сможете просматривать расписание на сегодня или на неделю.",
+        "help_text": "Чтобы пользоваться ботом, сначала войдите в свой личный профиль на сайте университета. После этого вы сможете просматривать расписание на сегодня или на неделю.",
         "connect": "🔐 Вход/выход",
         "enter_username": (
             "🔑 Отправьте ваш личный логин на сайте университета: \n\n"
@@ -271,7 +276,7 @@ for _lang, _texts in EXTRA_TEXTS.items():
 
 # Asosiy menyudagi hamma tugma nomlari (ikkala tilda)
 MENU_BUTTON_KEYS = (
-    "today", "next", "weekly", "refresh",
+    "today", "tomorrow", "weekly", "refresh",
     "settings", "connect", "help", "change_language",
 )
 
@@ -281,6 +286,8 @@ MENU_LABELS = {
     # Eski nomlar: eski klaviaturasi hali yangilanmagan foydalanuvchilar uchun
     "🔐 Portal hisobini ulash",
     "🔐 Подключить аккаунт портала",
+    "⏭ Keyingi dars",
+    "⏭ Следующее занятие",
 }
 
 
@@ -303,7 +310,7 @@ def main_keyboard(lang):
         keyboard=[
             [
                 KeyboardButton(text=texts["today"]),
-                KeyboardButton(text=texts["next"])
+                KeyboardButton(text=texts["tomorrow"])
             ],
             [
                 KeyboardButton(text=texts["weekly"]),
@@ -451,8 +458,14 @@ async def send_schedule_to_user(
         if current:
             chunks.append(current)
 
-        for chunk in chunks:
-            await message.answer(chunk, disable_web_page_preview=True)
+        keyboard = join_keyboard(schedule, lang)
+
+        for index, chunk in enumerate(chunks):
+            await message.answer(
+                chunk,
+                disable_web_page_preview=True,
+                reply_markup=keyboard if index == len(chunks) - 1 else None
+            )
 
         if stale:
             warning = (
@@ -1080,7 +1093,11 @@ async def get_approved_lang(message: Message):
 
 # ---------- Keyingi dars ----------
 
-async def send_next_lesson(message: Message, lang: str):
+async def send_tomorrow_lessons(message: Message, lang: str):
+    """Ertangi darslar ro'yxati."""
+
+    from datetime import timedelta
+
     texts = LANGUAGES[lang]
     user_id = message.from_user.id
 
@@ -1090,37 +1107,63 @@ async def send_next_lesson(message: Message, lang: str):
 
     loading = await message.answer(texts["loading"])
 
+    now = datetime.now(TZ)
+
     try:
-        schedule, _, _ = await get_student_schedule_data(
-            user_id, lang, max_age_minutes=20
-        )
+        if now.weekday() == 6:
+            # Yakshanba: ertaga — keyingi haftaning dushanbasi
+            schedule = await fetch_schedule_for_week(user_id, lang, week=1)
+        else:
+            schedule, _, _ = await get_student_schedule_data(
+                user_id, lang, max_age_minutes=120
+            )
 
     except Exception:
-        logger.exception("Keyingi darsni olishda xatolik. ID: %s", user_id)
+        logger.exception("Ertangi darslarni olishda xatolik. ID: %s", user_id)
         await loading.edit_text(texts["fetch_error"])
         return
 
-    now = datetime.now(TZ)
+    days = get_tomorrow_schedule(schedule, now)
 
-    found = find_next_lesson(schedule, now)
-
-    if not found:
-        await loading.edit_text(texts["no_next_lesson"])
+    if not days or not days[0].get("lessons"):
+        await loading.edit_text(texts["no_tomorrow_lessons"])
         return
 
-    day, lesson, start = found
+    tomorrow = now + timedelta(days=1)
 
-    minutes_left = (start - now).total_seconds() / 60
-
-    title = texts["next_title"].format(
-        day=escape(str(day.get("day", ""))),
-        delta=humanize_minutes(minutes_left, lang)
-    )
+    title = texts["tomorrow_title"].format(date=f"{tomorrow:%d.%m.%Y}")
 
     await loading.edit_text(
-        f"{title}\n\n{format_lesson(lesson, lang)}",
+        f"{title}\n\n{format_schedule(days, lang)}",
         disable_web_page_preview=True
     )
+
+
+def join_keyboard(days, lang):
+    """
+    «Darsga kirish» tugmalari. Meet havolasi matnda KO'RSATILMAYDI: u faqat tugma bosilib,
+    davomat belgilangandan keyin beriladi (davomatsiz darsga kirish taqiqlangan).
+    """
+
+    rows = []
+
+    for day in days or []:
+        for lesson in day.get("lessons", []):
+            visit_id = lesson.get("visit_id") or lesson.get("lesson_id")
+
+            if not (lesson.get("meet_link") and visit_id):
+                continue
+
+            title = str(lesson.get("title") or "")[:28]
+
+            rows.append([
+                InlineKeyboardButton(
+                    text=f"🎥 {lesson.get('time', '')} · {title}".strip(),
+                    callback_data=f"join:{visit_id}"
+                )
+            ])
+
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
 # ---------- Sozlamalar ----------
@@ -1275,14 +1318,14 @@ async def week_command(message: Message, state: FSMContext):
         )
 
 
-@dp.message(Command("next"))
-async def next_command(message: Message, state: FSMContext):
+@dp.message(Command("tomorrow", "next"))
+async def tomorrow_command(message: Message, state: FSMContext):
     lang = await get_approved_lang(message)
 
     if lang:
         await leave_flow(message, state, lang)
 
-        await send_next_lesson(message, lang)
+        await send_tomorrow_lessons(message, lang)
 
 
 @dp.message(Command("settings"))
@@ -1562,12 +1605,21 @@ async def join_callback(callback: CallbackQuery):
             err=f" ({escape(error)})" if error else ""
         )
 
+    rows = []
+
+    # Meet havolasi FAQAT davomat muvaffaqiyatli belgilangandan keyin beriladi
+    if ok:
+        rows.append([
+            InlineKeyboardButton(text=texts["btn_open_meet"], url=lesson["meet_link"])
+        ])
+
+    rows.append([
+        InlineKeyboardButton(text=texts["btn_portal"], url=get_schedule_url(lang))
+    ])
+
     await callback.message.answer(
         text,
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=texts["btn_open_meet"], url=lesson["meet_link"])],
-            [InlineKeyboardButton(text=texts["btn_portal"], url=get_schedule_url(lang))],
-        ])
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
     )
 
 
@@ -1738,8 +1790,8 @@ async def menu_button_handler(message: Message, state: FSMContext):
             force_refresh=True
         )
 
-    elif message.text == texts["next"]:
-        await send_next_lesson(message, lang)
+    elif message.text == texts["tomorrow"]:
+        await send_tomorrow_lessons(message, lang)
 
     elif message.text == texts["settings"]:
         await send_settings(message, lang)
@@ -1805,7 +1857,7 @@ async def main():
 
     await bot.set_my_commands([
         BotCommand(command="today", description="Bugungi darslar"),
-        BotCommand(command="next", description="Keyingi dars"),
+        BotCommand(command="tomorrow", description="Ertangi darslar"),
         BotCommand(command="week", description="Haftalik jadval"),
         BotCommand(command="settings", description="Eslatma sozlamalari"),
         BotCommand(command="connect", description="Tizimga kirish/chiqish"),

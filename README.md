@@ -4,10 +4,10 @@ Bot talabaning universitet portalidagi dars jadvalini o'qiydi, dars boshlanishid
 Meet havolasi bilan eslatma yuboradi.
 
 ## Imkoniyatlar
-- 📅 Bugungi darslar, ⏭ keyingi dars, 📚 haftalik jadval (`/today`, `/next`, `/week`)
+- 📅 Bugungi darslar, ⏭ ertangi darslar, 📚 haftalik jadval (`/today`, `/tomorrow`, `/week`)
 - ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (havola + portal tugmasi)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
-- 🎥 Eslatmadagi «Darsga kirish» tugmasi portaldagi tugma kabi davomatni belgilaydi, so'ng Meet havolasini beradi
+- 🎥 Davomatsiz darsga kirish taqiqlangan: Meet havolasi hech qachon matnda ko'rsatilmaydi, faqat «Darsga kirish» tugmasi bosilib davomat belgilangandan keyin beriladi
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
 - 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
