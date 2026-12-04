@@ -285,6 +285,34 @@ async def _refresh_moodle_events(telegram_id, account, now):
     return events
 
 
+async def refresh_moodle_if_stale(telegram_id, max_age_minutes=MOODLE_MAX_AGE_MINUTES, now=None):
+    """
+    Fon tekshiruvi uchun: faqat 2-sayt (Google Calendar) keshini yangilaydi, agar u max_age_minutes dan
+    eski bo'lsa. 1-saytga login qilinmaydi. Qaytaradi: True — kalendar qayta o'qildi, False — kerak emas edi
+    (yoki 2-sayt ulanmagan). Xato bo'lsa — xato ko'tariladi (eski kesh o'z joyida qoladi).
+    """
+
+    account = await database.get_moodle_account(telegram_id)
+
+    if not account:
+        return False
+
+    async with _lock_for(telegram_id):
+        now = now or datetime.now(TZ)
+        cached = await database.get_moodle_events(telegram_id)
+
+        if (
+            cached
+            and _age_minutes(cached["fetched_at"]) < max_age_minutes
+            and _same_week(cached["fetched_at"], now)
+        ):
+            return False
+
+        await _refresh_moodle_events(telegram_id, account, now)
+
+        return True
+
+
 async def _moodle_schedule(
     telegram_id, account, lang, now, force_refresh=False, max_age_minutes=120, week=0
 ):

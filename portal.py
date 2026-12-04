@@ -283,6 +283,12 @@ def get_portal_schedule_sync(username, password, lang="uz", week=0):
 _HTTP_RETRY_AFTER_SECONDS = 1800
 _http_disabled_until = 0.0
 
+# Bitta foydalanuvchidagi vaqtinchalik xato (tarmoq uzilishi) HTTP'ni HAMMA uchun o'chirmasin:
+# 10 daqiqa ichida shuncha marta «HTTP o'xshamadi, Playwright ishladi» bo'lsagina o'chiriladi.
+_HTTP_FAILS_TO_DISABLE = 3
+_HTTP_FAIL_WINDOW_SECONDS = 600
+_http_fallbacks = []   # «HTTP o'xshamadi, Playwright ishladi» holatlari vaqti (time.monotonic)
+
 
 async def get_portal_schedule(username, password, lang="uz", week=0):
     """
@@ -299,7 +305,9 @@ async def get_portal_schedule(username, password, lang="uz", week=0):
 
     if use_http:
         try:
-            return await portal_http.get_schedule_html(username, password, lang, week)
+            html = await portal_http.get_schedule_html(username, password, lang, week)
+            _http_fallbacks.clear()   # HTTP ishlayapti — oldingi xatolar tasodifiy bo'lgan
+            return html
 
         except Exception as error:
             logger.info("HTTP-kirish o'xshamadi, Playwright'ga o'tilmoqda: %s", error)
@@ -313,12 +321,25 @@ async def get_portal_schedule(username, password, lang="uz", week=0):
             week
         )
 
-    # HTTP o'xshamadi, Playwright esa ishladi -> muammo parolda emas, HTTP usulida.
+    # HTTP o'xshamadi, Playwright esa ishladi -> muammo parolda emas, HTTP usulida (yoki tasodifiy xato).
     if use_http:
-        _http_disabled_until = time.monotonic() + _HTTP_RETRY_AFTER_SECONDS
-        logger.warning(
-            "HTTP-kirish ishlamadi, Playwright ishladi. "
-            "HTTP 30 daqiqaga o'chirildi."
-        )
+        moment = time.monotonic()
+        _http_fallbacks[:] = [
+            stamp for stamp in _http_fallbacks if moment - stamp < _HTTP_FAIL_WINDOW_SECONDS
+        ]
+        _http_fallbacks.append(moment)
+
+        if len(_http_fallbacks) >= _HTTP_FAILS_TO_DISABLE:
+            _http_disabled_until = moment + _HTTP_RETRY_AFTER_SECONDS
+            _http_fallbacks.clear()
+            logger.warning(
+                "HTTP-kirish %s marta ishlamadi, Playwright ishladi. "
+                "HTTP 30 daqiqaga o'chirildi.", _HTTP_FAILS_TO_DISABLE
+            )
+        else:
+            logger.info(
+                "HTTP-kirish bu safar ishlamadi, Playwright ishladi (%s/%s).",
+                len(_http_fallbacks), _HTTP_FAILS_TO_DISABLE
+            )
 
     return html

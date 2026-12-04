@@ -26,6 +26,7 @@ from service import (
     take_auth_failure,
     has_auth_failure,
     mark_stale,
+    refresh_moodle_if_stale,
 )
 import moodle_portal
 from texts_extra import EXTRA_TEXTS
@@ -60,10 +61,17 @@ START_LOOK_MINUTES = 60            # 1-sayt: ustoz kech boshlasa ham shu vaqtgac
 START_LATE_MINUTES = 10            # aniq vaqt / taxmin bo'yicha: shundan kech bo'lsa xabar yuborilmaydi
 START_FETCH_TIMEOUT = 25           # soniya: sayt shundan sekin bo'lsa — saqlangan jadval
 
+# 2-sayt (Google Calendar) fonda shuncha daqiqada bir qayta o'qiladi: bekor qilingan / ko'chirilgan darslar
+# eslatma yuborilishidan OLDIN bilinadi. Kalendar ochiq — 1-saytga login qilinmaydi.
+MOODLE_REFRESH_MINUTES = 60
+MOODLE_REFRESH_TIMEOUT = 15        # soniya: kalendar shundan sekin bo'lsa, eslatmalar keshdan (kutmaydi)
+
 
 _backoff = {}      # telegram_id -> shu vaqtgacha portalga murojaat qilmaymiz
 _done = set()      # shu jarayonda allaqachon yuborilgan xabarlar (bazaga so'rovni kamaytiradi)
 _start_checked = {}  # telegram_id -> 1-saytni oxirgi marta «dars boshlandimi?» deb tekshirgan vaqt
+_moodle_backoff = {}  # telegram_id -> shu vaqtgacha 2-sayt kalendarini qayta o'qishga urinmaymiz
+_moodle_inflight = {}  # telegram_id -> fonda ketayotgan kalendar yangilash vazifasi
 _done_date = None
 
 
@@ -147,6 +155,66 @@ async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
         _backoff.pop(telegram_id, None)
 
     return data
+
+
+async def refresh_moodle_calendar(telegram_id, now):
+    """
+    2-sayt kalendari MOODLE_REFRESH_MINUTES dan eski bo'lsa — qayta o'qiydi.
+    Eslatmalar MOODLE_REFRESH_TIMEOUT soniyadan ortiq kutmaydi: undan sekin bo'lsa, yangilash fonda
+    oxirigacha davom etadi (kuniga bir marta login bilan guruh/kalendarni qayta topish uzoqroq bo'lishi
+    mumkin) va natijasi keyingi tekshiruvda ishlatiladi. Xato bo'lsa FAILURE_BACKOFF davomida
+    qayta urinilmaydi, eslatmalar esa saqlangan jadval bo'yicha davom etadi.
+    """
+
+    blocked_until = _moodle_backoff.get(telegram_id)
+
+    if blocked_until and now < blocked_until:
+        return
+
+    task = _moodle_inflight.get(telegram_id)
+
+    if task is None or task.done():
+        task = asyncio.ensure_future(
+            refresh_moodle_if_stale(telegram_id, MOODLE_REFRESH_MINUTES, now)
+        )
+        _moodle_inflight[telegram_id] = task
+        task.add_done_callback(
+            lambda done, tid=telegram_id, at=now: _moodle_refresh_done(tid, done, at)
+        )
+
+    try:
+        await asyncio.wait_for(asyncio.shield(task), MOODLE_REFRESH_TIMEOUT)
+
+    except asyncio.TimeoutError:
+        logger.info(
+            "do-kazankiu.ru kalendari %s soniyada yangilanmadi — fonda davom etadi (ID: %s)",
+            MOODLE_REFRESH_TIMEOUT, telegram_id
+        )
+
+    except asyncio.CancelledError:
+        raise
+
+    except Exception:
+        pass   # xato _moodle_refresh_done da qayd etiladi
+
+
+def _moodle_refresh_done(telegram_id, task, started_at):
+    if _moodle_inflight.get(telegram_id) is task:
+        _moodle_inflight.pop(telegram_id, None)
+
+    if task.cancelled():
+        return
+
+    error = task.exception()
+
+    if error is None:
+        _moodle_backoff.pop(telegram_id, None)
+        return
+
+    logger.warning(
+        "do-kazankiu.ru kalendarini fonda yangilab bo'lmadi (ID: %s): %r", telegram_id, error
+    )
+    _moodle_backoff[telegram_id] = started_at + FAILURE_BACKOFF
 
 
 # ==========================================
@@ -470,6 +538,9 @@ async def process_user(bot, target, now):
         and (telegram_id, digest_key) not in _done
     )
 
+    # 2-sayt kalendari soatiga bir yangilanadi (eslatmalardan oldin: bekor qilingan dars eslatilmasin)
+    await refresh_moodle_calendar(telegram_id, now)
+
     cached = await load_cached_schedule(telegram_id, lang)
 
     # 0. Keshdagi jadval bo'yicha eslatmalar DARHOL yuboriladi:
@@ -569,11 +640,13 @@ async def tick(bot):
                 await process_user(bot, target, now)
 
             except TelegramForbiddenError:
-                # Foydalanuvchi botni bloklagan — eslatmalarni o'chiramiz
+                # Foydalanuvchi botni bloklagan — barcha xabarlarni o'chiramiz
+                # («DARS BOSHLANDI» ham: aks holda bot uning uchun saytga kirib turaveradi)
                 await database.update_user_settings(
                     target["telegram_id"],
                     reminders_enabled=False,
-                    morning_digest=False
+                    morning_digest=False,
+                    start_alerts=False,
                 )
 
             except Exception:

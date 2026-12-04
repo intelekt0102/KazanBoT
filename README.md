@@ -22,7 +22,9 @@ Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darsl
    Moskva vaqti Toshkent vaqtiga o'giriladi. Fan nomi va ustoz ismi sarlavhadan
    («Фан - Иванов И.И.», «Фан (Иванов Иван)») yoki tavsifdagi «Преподаватель: ...» qatoridan ajratiladi.
 5. Saytga login bilan faqat ulanishda va kuniga bir marta (guruh/kalendar almashganini bilish uchun)
-   kiriladi; kalendar esa har ~60 daqiqada o'qiladi.
+   kiriladi; kalendar esa har ~60 daqiqada o'qiladi (fon tekshiruvida ham — eslatma yuborilishidan oldin,
+   shuning uchun bekor qilingan yoki ko'chirilgan dars eslatilmaydi; kalendar 15 soniyada javob bermasa,
+   eslatma saqlangan jadval bo'yicha ketadi, yangilash esa fonda tugaydi).
 
 Ikkala sayt **parallel** so'raladi (`asyncio.gather`): kutish vaqti yig'indi emas, eng sekin saytning
 vaqti. Bittasi xato bersa ham ikkinchisining jadvali ko'rsatiladi.
@@ -69,17 +71,24 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   ko'rsatilmaydi.
   Sayt 10 soniyada (`NOW_TIMEOUT_SECONDS`) javob bermasa, kutmasdan oxirgi saqlangan jadval olinadi (so'rov
   fonda davom etib, keshni yangilaydi): har bir dars boshlanganidan 80 daqiqa ichida «taxminiy», 80 daqiqadan
-  2 soat 45 daqiqagacha «ehtimol davom etmoqda». Ogohlantirishda qaysi sayt javob bermagani yoziladi. Hozir dars bo'lmasa —
+  2 soat 45 daqiqagacha «ehtimol davom etmoqda». Vaqti kelgan, lekin sayt hali ochmagan dars (1 soatgacha) «⏳ Boshlanishi kutilmoqda» bo'lib
+  ko'rsatiladi (bot keyingi darsga sakrab ketmaydi). «Bugungi darslar» ham 1-sayt darsi boshlanayotgan / davom
+  etayotgan paytda saytni 10 soniya chegarasi bilan qayta tekshiradi. Ogohlantirishda qaysi sayt javob bermagani yoziladi. Hozir dars bo'lmasa —
   bugungi keyingi dars va unga qancha qolgani.
-- ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi
+- ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi. HTTP hamma uchun
+  30 daqiqaga faqat 10 daqiqa ichida 3 marta «HTTP o'xshamadi, Chromium ishladi» bo'lsa o'chiriladi
+  (bitta tasodifiy xato hammani sekin Chromium'ga o'tkazmaydi)
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
-- 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish
+- 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish.
+  `/disconnect` har qanday holatda ishlaydi (muddati tugagan, bloklangan ham o'chira oladi)
 - 🔐 «Tizimga kirish/chiqish» tugmasi: ikkala sayt holatini ko'rsatadi; har biri uchun alohida «kirish» yoki «chiqish» tugmasi
 - 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
 - 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
-- 👋 Ilk /start: bot imkoniyatlari, 1 hafta bepul va obuna narxlari (`intro` matni, texts_extra.py) + til tanlash.
-- 📄 Foydalanish shartlari (1.2-band): `/start` dan keyin talaba «Ha, roziman» tugmasini bosmaguncha (qo'lda «ha» ham bo'ladi; ruscha «Да, согласен») so'rovi adminga
+- 👋 Ilk /start: bot imkoniyatlari, 1 hafta bepul va obuna narxlari (`intro` matni, texts_extra.py) + til tanlash
+  (faqat til tugmalari; shartlar til tanlangandan keyin chiqadi, til tugmalarini yopib qo'ymaydi).
+  Kutayotgan talaba /start ni qayta-qayta bossa, adminga 6 soatda ko'pi bilan bitta so'rov boradi.
+- 📄 Foydalanish shartlari (1.2-band): til tanlangandan keyin talaba «Ha, roziman» tugmasini bosmaguncha (qo'lda «ha» ham bo'ladi; ruscha «Да, согласен») so'rovi adminga
   bormaydi va bot ishlamaydi (avvaldan tasdiqlanganlar ham bir marta rozilik beradi; vaqti `users.terms_accepted_at`).
   Havola — `OFFER_URL` muhit o'zgaruvchisi; `/oferta` buyrug'i, «Yordam»da havola va «Bot norasmiy» izohi.
   Tasdiqlash qo'lda: adminga xabarda «birinchi marta — sinov uchun ✅ 1 hafta» yoki «avval foydalangan» ogohlantirishi.

@@ -3,7 +3,7 @@ import json
 import asyncio
 import logging
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from html import escape
 
@@ -22,11 +22,15 @@ from schedule import (
     current_lessons,
     day_with_date,
     lesson_title_and_teacher,
+    lesson_state,
+    lesson_start,
+    MAX_LESSON_MINUTES,
     TZ,
 )
 from service import (
     get_student_schedule_data,
     fetch_schedule_for_week,
+    load_cached_schedule,
 )
 import portal_http
 import moodle_portal
@@ -492,12 +496,21 @@ async def send_schedule_to_user(
 
         status_message = await message.answer(loading_text)
 
+        # Bugungi jadval: 1-sayt darsi boshlanayotgan yoki davom etayotgan bo'lsa, holat («davom etmoqda»,
+        # «kutilmoqda») saytdan qayta olinadi — «Hozirgi darslar» kabi, 10 soniya chegarasi bilan.
+        fresh_needed = (
+            today_only and not force_refresh and await today_needs_fresh_check(telegram_id, lang)
+        )
+
         schedule, from_cache, stale = await get_student_schedule_data(
             telegram_id=telegram_id,
             lang=lang,
             force_refresh=force_refresh,
             # "Bugun" uchun jadval yangiroq bo'lishi kerak (dars holati o'zgaradi)
-            max_age_minutes=20 if today_only else 120
+            max_age_minutes=(
+                NOW_MAX_AGE_MINUTES if fresh_needed else 20 if today_only else 120
+            ),
+            **({"timeout_seconds": NOW_TIMEOUT_SECONDS} if fresh_needed else {})
         )
 
         if today_only:
@@ -590,6 +603,50 @@ async def send_schedule_to_user(
             await message.answer(error_text)
 
 
+TODAY_FRESH_BEFORE_MINUTES = 2   # dars boshlanishidan shuncha oldin «Bugungi darslar» saytni qayta tekshiradi
+
+
+async def today_needs_fresh_check(telegram_id, lang, now=None):
+    """
+    «Bugungi darslar» uchun: 1-sayt darsi hozir boshlanayotgan yoki davom etayotgan bo'lsa (saqlangan jadvalga
+    ko'ra) — True: dars holati saytdan qayta olinishi kerak. Faqat bazaga qaraydi (saytga bormaydi).
+    2-sayt darslari kalendardagi aniq vaqt bo'yicha hisoblanadi — ular uchun qayta tekshiruv shart emas.
+    """
+
+    now = now or datetime.now(TZ)
+
+    try:
+        cached = await load_cached_schedule(telegram_id, lang)
+    except Exception:
+        logger.warning("Saqlangan jadvalni o'qib bo'lmadi. ID: %s", telegram_id)
+        return False
+
+    if not cached or not cached.get("same_week"):
+        return False
+
+    if cached.get("age_minutes", NOW_MAX_AGE_MINUTES) < NOW_MAX_AGE_MINUTES:
+        return False
+
+    for day in get_today_schedule(cached.get("data"), now=now):
+        for lesson in day.get("lessons", []):
+            if lesson.get("source") == "moodle" or lesson.get("status") == "past":
+                continue
+
+            start = lesson_start(lesson, now.date())
+
+            if start is None:
+                continue
+
+            if (
+                start - timedelta(minutes=TODAY_FRESH_BEFORE_MINUTES)
+                <= now
+                < start + timedelta(minutes=MAX_LESSON_MINUTES)
+            ):
+                return True
+
+    return False
+
+
 # ==========================================
 # 6. /START — RO‘YXATDAN O‘TISH
 # ==========================================
@@ -634,8 +691,8 @@ async def start_handler(message: Message, state: FSMContext):
         )
 
         if not await has_accepted_terms(user.id):
-            # Avval ommaviy oferta; so'rov adminga «✅ Shartlarga roziman» bosilgandan keyin boradi
-            await send_terms_prompt(message, lang)
+            # Avval til tanlanadi (til tugmalari ochiq qolsin): shartlar til tanlangandan keyin
+            # language_handler -> show_access_status orqali chiqadi. So'rov adminga «Ha, roziman» dan keyin boradi.
             return
 
         await message.answer(pending_text(lang))
@@ -711,8 +768,19 @@ async def send_terms_prompt(message: Message, lang):
     )
 
 
+# Kutayotgan foydalanuvchi /start ni qayta-qayta bossa, adminga shundan tez-tez so'rov bormaydi
+NEW_USER_NOTIFY_COOLDOWN = 6 * 3600   # soniya
+_admin_notified = {}                  # telegram_id -> oxirgi so'rov vaqti
+
+
 async def notify_admin_new_user(telegram_id):
-    """Adminga yangi so'rov: foydalanuvchi shartlarga rozi bo'lgandan keyin yuboriladi."""
+    """Adminga yangi so'rov: foydalanuvchi shartlarga rozi bo'lgandan keyin yuboriladi (6 soatda ko'pi bilan 1 marta)."""
+
+    now = datetime.now(TZ)
+    last = _admin_notified.get(telegram_id)
+
+    if last and (now - last).total_seconds() < NEW_USER_NOTIFY_COOLDOWN:
+        return
 
     user = await database.get_user(telegram_id)
 
@@ -739,6 +807,7 @@ async def notify_admin_new_user(telegram_id):
 
     try:
         await bot.send_message(OWNER_ID, "\n".join(lines), reply_markup=approval_keyboard(telegram_id))
+        _admin_notified[telegram_id] = now
     except Exception:
         logger.exception("Adminga yangi foydalanuvchi xabari yuborilmadi")
 
@@ -1654,6 +1723,9 @@ NOW_MAX_AGE_MINUTES = 1
 # «Hozirgi darslar»: sayt shuncha soniyada javob bermasa, kutmasdan saqlangan jadval ko'rsatiladi
 NOW_TIMEOUT_SECONDS = 10
 
+# «Hozirgi darslar»: vaqti kelgan, lekin sayt hali ochmagan dars shuncha daqiqagacha «kutilmoqda» bo'lib ko'rinadi
+NOW_WAITING_MINUTES = 60
+
 
 async def send_current_lessons(message: Message, lang: str):
     """
@@ -1686,13 +1758,34 @@ async def send_current_lessons(message: Message, lang: str):
 
     now = datetime.now(TZ)
     items = current_lessons(schedule, now)
+    today = get_today_schedule(schedule, lang, now=now)
+
+    # Vaqti kelgan, lekin sayt hali ochmagan 1-sayt darslari (ustoz kechikmoqda) — ular ham ko'rsatiladi,
+    # aks holda bot «dars yo'q» deb keyingi darsga sakrab ketadi
+    waiting = []
+
+    for day in today:
+        for lesson in day.get("lessons", []):
+            info = lesson_state(lesson, now)
+
+            if (
+                info
+                and info["state"] == "waiting"
+                and now - info["start"] <= timedelta(minutes=NOW_WAITING_MINUTES)
+            ):
+                waiting.append((info["start"], lesson))
+
+    shown = sorted(
+        [(item["start"], item["lesson"]) for item in items] + waiting,
+        key=lambda pair: pair[0],
+    )
 
     parts = [texts["now_title"].format(time=f"{now:%H:%M}")]
 
-    if items:
-        for item in items:
-            # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)»
-            parts.append(format_lesson(item["lesson"], lang, show_status=True, now=now))
+    if shown:
+        for _, lesson in shown:
+            # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)», «⏳ Boshlanishi kutilmoqda»
+            parts.append(format_lesson(lesson, lang, show_status=True, now=now))
     else:
         parts.append(texts["now_none"])
 
@@ -1709,8 +1802,6 @@ async def send_current_lessons(message: Message, lang: str):
     if stale:
         sites = service_failed_sites(user_id) or [UNI1_LABEL]
         parts.append(texts["now_stale"].format(sites=", ".join(sites)))
-
-    today = get_today_schedule(schedule, lang, now=now)
 
     await message.answer(
         "\n\n".join(parts),
@@ -1837,7 +1928,16 @@ async def send_settings(message: Message, lang: str):
 async def settings_callback(callback: CallbackQuery):
     user_id = callback.from_user.id
 
-    if user_id != OWNER_ID and not await database.is_approved(user_id):
+    parts = callback.data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+
+    approved = user_id == OWNER_ID or await database.is_approved(user_id)
+
+    # Ma'lumotlarni o'chirish har qanday holatda mumkin (muddati tugagan, bloklangan ham
+    # o'z login-parolini o'chira olsin). Qolgan sozlamalar — faqat faol foydalanuvchiga.
+    if not approved and (
+        action not in ("del", "delyes", "back") or not await database.get_user(user_id)
+    ):
         await safe_answer(callback)
         return
 
@@ -1848,13 +1948,14 @@ async def settings_callback(callback: CallbackQuery):
 
     texts = LANGUAGES[lang]
 
-    parts = callback.data.split(":")
-    action = parts[1]
-
-    settings = await database.get_user_settings(user_id)
-
     async def show(text, keyboard):
         await edit_or_send(callback, text, keyboard)
+
+    if not approved and action == "back":
+        # Faol bo'lmagan foydalanuvchi o'chirishdan voz kechdi: sozlamalar o'rniga — «bekor qilindi»
+        await show(texts["cancelled"], None)
+        await safe_answer(callback)
+        return
 
     if action == "del":
         await show(texts["delete_confirm"], delete_confirm_keyboard(lang))
@@ -1866,6 +1967,8 @@ async def settings_callback(callback: CallbackQuery):
         await show(texts["deleted"], None)
         await safe_answer(callback)
         return
+
+    settings = await database.get_user_settings(user_id)
 
     if action == "rem":
         await database.update_user_settings(
@@ -1968,15 +2071,26 @@ async def help_command(message: Message, state: FSMContext):
 
 @dp.message(Command("disconnect"))
 async def disconnect_command(message: Message, state: FSMContext):
-    lang = await get_approved_lang(message)
+    """
+    Login-parol va jadvalni o'chirish. Har qanday holatda ishlaydi: muddati tugagan, bloklangan yoki
+    rad etilgan foydalanuvchi ham o'z ma'lumotlarini o'chira oladi (shartlarga rozilik ham talab qilinmaydi).
+    """
 
-    if lang:
-        await leave_flow(message, state, lang)
+    user_id = message.from_user.id
 
-        await message.answer(
-            LANGUAGES[lang]["delete_confirm"],
-            reply_markup=delete_confirm_keyboard(lang)
-        )
+    lang = await database.get_user_language(user_id)
+    lang = lang if lang in LANGUAGES else "uz"
+
+    if user_id != OWNER_ID and not await database.get_user(user_id):
+        await message.answer(START_FIRST_TEXT)
+        return
+
+    await leave_flow(message, state, lang)
+
+    await message.answer(
+        LANGUAGES[lang]["delete_confirm"],
+        reply_markup=delete_confirm_keyboard(lang)
+    )
 
 
 # ---------- Salomlashish va hisob holati ----------

@@ -64,7 +64,8 @@ EXTRA_TEXTS = {
         ),
         "auth_failed": (
             "⚠️ Universitet sayti login yoki parolingizni qabul qilmadi, "
-            "shuning uchun eslatmalar to‘xtadi.\n\n"
+            "shuning uchun jadvalingiz yangilanmayapti. Eslatmalar oxirgi saqlangan jadval "
+            "bo‘yicha keladi — u eskirgan bo‘lishi mumkin.\n\n"
             "«🔐 Tizimga kirish/chiqish» tugmasi orqali tizimdan chiqib, qayta kiring."
         ),
         "choose_uni": "🔐 Qaysi universitet saytiga kirasiz?",
@@ -136,19 +137,18 @@ EXTRA_TEXTS = {
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
-            "🤖 Bu bot — vaqtingizni tejash va dars jadvalingiz tezroq bilish uchun shaxsiy yordamchi:\n"
+            "🤖 Bu bot — vaqtingizni tejash va dars jadvalingizni tezroq bilish uchun shaxsiy yordamchi:\n"
             "📅 Bugungi, ertangi va haftalik darslar\n"
             "🟢 «DARS BOSHLANDI!» xabari\n"
             "⏰ Dars oldidan eslatma va ertalabki jadval\n\n"
-          
-            "❗️ Botdan foydalanish uchun <b>pullik!</b>\n\n"
+            "❗️ Bot <b>pullik!</b>\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
             "• 1 oy — 15 000 so‘m\n"
             "• 3 oy — 39 000 so‘m\n"
             "• 6 oy — 69 000 so‘m\n"
             "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
-
+            "Tilni tanlang / Выберите язык:"
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
@@ -188,7 +188,8 @@ EXTRA_TEXTS = {
         "access_warning": "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi. Uzaytirish uchun adminga murojaat qiling.",
         "expired": (
             "⌛ Botdan foydalanish muddatingiz tugadi.\n\n"
-            "Uzaytirish uchun «📨 Uzaytirishni so‘rash» tugmasini bosing — so‘rovingiz adminga yuboriladi."
+            "Uzaytirish uchun «📨 Uzaytirishni so‘rash» tugmasini bosing — so‘rovingiz adminga yuboriladi.\n\n"
+            "Login va parolingizni botdan o‘chirish: /disconnect"
         ),
         "renew_btn": "📨 Uzaytirishni so‘rash",
         "renew_sent": "✅ So‘rovingiz adminga yuborildi. Javobni kuting.",
@@ -276,7 +277,8 @@ EXTRA_TEXTS = {
             "«🔐 Вход/выход»."
         ),
         "auth_failed": (
-            "⚠️ Портал не принял ваш логин или пароль, поэтому напоминания остановлены.\n\n"
+            "⚠️ Портал не принял ваш логин или пароль, поэтому расписание не обновляется. "
+            "Напоминания приходят по последнему сохранённому расписанию — оно может быть устаревшим.\n\n"
             "Нажмите «🔐 Вход/выход», выйдите из системы и войдите заново."
         ),
         "choose_uni": "🔐 На какой сайт университета вы хотите войти?",
@@ -351,12 +353,14 @@ EXTRA_TEXTS = {
             "📅 занятия на сегодня, завтра и неделю\n"
             "🟢 сообщение «ЗАНЯТИЕ НАЧАЛОСЬ!»\n"
             "⏰ напоминание перед занятием и утреннее расписание\n\n"
+            "❗️ Бот <b>платный!</b>\n\n"
             "🎁 Первая неделя — <b>БЕСПЛАТНО!</b>\n\n"
             "💳 Далее стоимость подписки:\n"
             "• 1 месяц — 15 000 сум\n"
             "• 3 месяца — 39 000 сум\n"
             "• 6 месяцев — 69 000 сум\n"
             "• 1 год — 119 000 сум (4 месяца в подарок!)\n\n"
+            "Tilni tanlang / Выберите язык:"
         ),
         "pending": (
             "⏳ Ваша заявка отправлена администратору. После одобрения начнётся бесплатная неделя.\n\n"
@@ -395,7 +399,8 @@ EXTRA_TEXTS = {
         "access_warning": "⏳ Срок вашего доступа к боту закончится <b>{date}</b>. Чтобы продлить, обратитесь к администратору.",
         "expired": (
             "⌛ Срок вашего доступа к боту истёк.\n\n"
-            "Чтобы продлить, нажмите «📨 Запросить продление» — запрос получит администратор."
+            "Чтобы продлить, нажмите «📨 Запросить продление» — запрос получит администратор.\n\n"
+            "Удалить ваш логин и пароль из бота: /disconnect"
         ),
         "renew_btn": "📨 Запросить продление",
         "renew_sent": "✅ Запрос отправлен администратору. Ожидайте ответа.",
