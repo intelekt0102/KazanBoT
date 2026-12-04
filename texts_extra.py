@@ -136,23 +136,22 @@ EXTRA_TEXTS = {
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
-            "🤖 Bu bot — vaqtingizni tejash va dars jadvalingiz tezroq bilish uchun shaxsiy yordamchi:\n"
-            "📅 Bugungi, ertangi va haftalik darslar\n"
+            "🤖 Bu bot — dars jadvalingiz uchun shaxsiy yordamchi:\n"
+            "📅 bugungi, ertangi va haftalik darslar\n"
             "🟢 «DARS BOSHLANDI!» xabari\n"
-            "⏰ Dars oldidan eslatma va ertalabki jadval\n\n"
-          
-            "❗️ Botdan foydalanish uchun <b>pullik!</b>\n\n"
+            "⏰ dars oldidan eslatma va ertalabki jadval\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
             "• 1 oy — 15 000 so‘m\n"
             "• 3 oy — 39 000 so‘m\n"
             "• 6 oy — 69 000 so‘m\n"
             "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
-
+            "🌐 Tilni tanlang / Выберите язык:"
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
-            "Obuna sotib olish uchun «💬 Admin bilan aloqa» tugmasini bosing va istagingizni bildiring"
+            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
+            "admin muddatingizni uzaytiradi."
         ),
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (

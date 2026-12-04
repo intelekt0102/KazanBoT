@@ -932,7 +932,17 @@ async def grant_access_handler(callback: CallbackQuery):
             LANGUAGES[lang][key].format(value=access.describe(period, until, lang))
         )
 
-        await send_main_menu_for_user(telegram_id, lang)
+        if user.get("terms_accepted_at"):
+            await send_main_menu_for_user(telegram_id, lang)
+        else:
+            # Shartlar paydo bo'lishidan oldin so'rov yuborganlar: menyu o'rniga darhol oferta.
+            # «Ha, roziman» bosilgach accept_terms_flow menyuni o'zi ochadi.
+            await bot.send_message(
+                telegram_id,
+                LANGUAGES[lang]["terms_prompt"].format(link=offer_link(lang)),
+                reply_markup=terms_keyboard(lang),
+                disable_web_page_preview=True,
+            )
 
     except Exception:
         logger.exception("Tasdiqlangan foydalanuvchiga xabar yuborilmadi")
