@@ -141,7 +141,7 @@ EXTRA_TEXTS = {
             "🟢 «DARS BOSHLANDI!» xabari\n"
             "⏰ Dars oldidan eslatma va ertalabki jadval\n\n"
           
-            "Botdan foydalanish uchun pullik\n\n"
+            "❗️ Botdan foydalanish uchun <b>pullik!</b>\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
             "• 1 oy — 15 000 so‘m\n"
