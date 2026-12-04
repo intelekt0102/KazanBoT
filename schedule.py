@@ -92,12 +92,18 @@ _TEACHER_LABEL_RE = re.compile(
     r"(?im)^\s*(?:преподавател[ьи]|учитель|лектор|устоз|ustoz|o['’ʻ`]?qituvchi|teacher)"
     r"\s*[:：\-–—]\s*(.+?)\s*$"
 )
-_HONORIFIC = r"(?:ustoz|устоз|хазрат|хәзрәт|домла|абый|апа|opa|aka|hazrat|domla)"
+# Hurmat so'zlari, qo'shimchalari bilan: «Sultonbek Ustoz», «Hasanxon hazratlari», «Анвар домла»
+_HONORIFIC = r"(?:ustoz|устоз|хазрат|хәзрәт|домла|абый|апа|opa|aka|hazrat|domla)(?:lari|lar|лари|лар)?"
 _NAME_WORD = r"[A-ZА-ЯЁЎҚҒҲӘӨҮҖҢҺ][\w'’ʼ\-]*\.?"
 _NAME_RE = re.compile(
     rf"^(?:{_NAME_WORD}(?:\s*{_NAME_WORD}){{0,3}})(?:\s+{_HONORIFIC})?$", re.IGNORECASE
 )
 _INITIALS_RE = re.compile(r"[A-ZА-ЯЁ]\.\s*[A-ZА-ЯЁ]?\.?")
+
+# «Sultonbek Ustoz 2 ta dars ketma ket» — boshida ism + hurmat so'zi, keyin qo'shimcha izoh
+_LEAD_NAME_RE = re.compile(
+    rf"^((?:{_NAME_WORD}\s+){{1,3}}{_HONORIFIC})\b[\s,.;:–—-]+(.+)$", re.IGNORECASE
+)
 
 
 def looks_like_name(text):
@@ -108,8 +114,10 @@ def looks_like_name(text):
 
     words = text.split()
 
+    # Hurmat so'zi bilan: «Sultonbek Ustoz», «Мансур Алий домла Тожимуҳаммад ўғли» — bosh harf bilan
+    # boshlanadi va 5 so'zdan oshmaydi («praktika ustoz bilan birga» — ism emas)
     if re.search(rf"\b{_HONORIFIC}\b", text, re.IGNORECASE) and len(words) >= 2:
-        return True
+        return words[0][0].isupper() and len(words) <= 5
 
     # Har bir so'z bosh harf bilan (yoki initsial): «Иванов И.И.», «Хабибуллин Рустам Рашидович»
     capitalized = all(word[0].isupper() for word in words)
@@ -155,12 +163,20 @@ def split_title_teacher(summary, description=""):
 
     parts = [part.strip() for part in re.split(r"\s+[-–—|/]\s+", summary) if part.strip()]
 
+    # Tartib doim «Fan - Ustoz»: ism faqat OXIRGI qismdan olinadi. (Avval birinchi qism ham tekshirilardi —
+    # «Amaliy Mabdaul Qiroat - Sultonbek Ustoz 2 ta dars ketma ket» da fan nomi ustoz deb olinardi.)
     if len(parts) >= 2:
-        if looks_like_name(parts[-1]):
-            return " - ".join(parts[:-1]), parts[-1]
+        title = " - ".join(parts[:-1])
 
-        if looks_like_name(parts[0]):
-            return " - ".join(parts[1:]), parts[0]
+        if looks_like_name(parts[-1]):
+            return title, parts[-1]
+
+        # «Sultonbek Ustoz 2 ta dars ketma ket»: ustoz — ism + hurmat so'zi, qolgani fan nomiga qavsda
+        lead = _LEAD_NAME_RE.match(parts[-1])
+
+        if lead and lead.group(1)[0].isupper() and looks_like_name(lead.group(1)):
+            extra = lead.group(2).strip()
+            return f"{title} ({extra})", lead.group(1).strip()
 
     return summary, ""
 
