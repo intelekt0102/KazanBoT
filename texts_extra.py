@@ -137,7 +137,7 @@ EXTRA_TEXTS = {
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
             "🤖 Bu bot — dars jadvalingiz uchun shaxsiy yordamchi:\n"
-            "📅 bugungi, ertangi va haftalik darslar\n"
+            "📅 Bugungi, ertangi va haftalik darslar\n"
             "🟢 «DARS BOSHLANDI!» xabari\n"
             "⏰ dars oldidan eslatma va ertalabki jadval\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
@@ -150,8 +150,7 @@ EXTRA_TEXTS = {
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
-            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
-            "admin muddatingizni uzaytiradi."
+            "Obuna sotib olish uchun «💬 Admin bilan aloqa» tugmasini bosing va istagingizni bildiring"
         ),
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
