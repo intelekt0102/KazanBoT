@@ -139,14 +139,16 @@ EXTRA_TEXTS = {
             "🤖 Bu bot — dars jadvalingiz uchun shaxsiy yordamchi:\n"
             "📅 Bugungi, ertangi va haftalik darslar\n"
             "🟢 «DARS BOSHLANDI!» xabari\n"
-            "⏰ dars oldidan eslatma va ertalabki jadval\n\n"
+            "⏰ Dars oldidan eslatma va ertalabki jadval\n\n"
+          
+            "Botdan foydalanish uchun pullik\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
             "• 1 oy — 15 000 so‘m\n"
             "• 3 oy — 39 000 so‘m\n"
             "• 6 oy — 69 000 so‘m\n"
             "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
-            "🌐 Tilni tanlang / Выберите язык:"
+
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
