@@ -663,8 +663,13 @@ def pending_text(lang):
     return text
 
 
-def offer_link(lang):
-    return escape(OFFER_URL) if OFFER_URL else LANGUAGES[lang]["terms_no_link"]
+def offer_link(lang, key="terms_link_text"):
+    """Oferta havolasi so'z ustida: <a href="…">foydalanish shartlari</a> (havola sozlanmagan bo'lsa — oddiy matn)."""
+
+    if not OFFER_URL:
+        return LANGUAGES[lang]["terms_no_link"]
+
+    return f'<a href="{escape(OFFER_URL, quote=True)}">{LANGUAGES[lang][key]}</a>'
 
 
 # Shartlarning 1.2-bandi: oferta ko'rsatilganda «Ha, roziman» tugmasini bosish bilan qabul qilinadi.
@@ -805,7 +810,10 @@ async def oferta_command(message: Message):
     lang = lang if lang in LANGUAGES else "uz"
 
     if OFFER_URL:
-        await message.answer(LANGUAGES[lang]["oferta"].format(link=escape(OFFER_URL)))
+        await message.answer(
+            LANGUAGES[lang]["oferta"].format(link=offer_link(lang, "oferta_link_text")),
+            disable_web_page_preview=True,
+        )
     else:
         await message.answer(LANGUAGES[lang]["oferta_missing"])
 

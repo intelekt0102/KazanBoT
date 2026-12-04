@@ -156,7 +156,7 @@ EXTRA_TEXTS = {
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Foydalanish shartlari</b>\n\n"
-            "Botdan foydalanishdan oldin foydalanish shartlari (ommaviy oferta) bilan tanishing:\n{link}\n\n"
+            "Botdan foydalanishdan oldin {link} bilan tanishing.\n\n"
             "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas va universitet nomidan ish yuritmaydi.</i>\n\n"
             "Shartlarga rozi bo‘lsangiz, pastdagi <b>«Ha, roziman»</b> tugmasini bosing. "
             "Shu bilan siz shartlarni qabul qilasiz va universitet ma’lumotlaringiz (login va parolingiz) "
@@ -164,8 +164,11 @@ EXTRA_TEXTS = {
         ),
         "terms_btn": "Ha, roziman",
         "terms_accepted": "✅ Rahmat! Shartlar qabul qilindi.",
-        "terms_no_link": "/oferta buyrug‘i orqali (havola tez orada e’lon qilinadi)",
-        "oferta": "📄 <b>Foydalanish shartlari (ommaviy oferta):</b>\n{link}",
+        # {link} o'rnida — shu so'zlar bosiladigan havola bo'lib chiqadi
+        "terms_link_text": "foydalanish shartlari (ommaviy oferta)",
+        "terms_no_link": "foydalanish shartlari (/oferta, havola tez orada e’lon qilinadi)",
+        "oferta": "📄 <b>{link}</b> — o‘qish uchun ustiga bosing.",
+        "oferta_link_text": "Foydalanish shartlari (ommaviy oferta)",
         "oferta_missing": "📄 Foydalanish shartlari hali e’lon qilinmagan. Savollar bo‘yicha administratorga murojaat qiling.",
         "support_admin_help": (
             "💬 <b>Foydalanuvchilar bilan suhbat</b>\n\n"
@@ -362,7 +365,7 @@ EXTRA_TEXTS = {
         "pay_card": "💳 Карта: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Условия использования</b>\n\n"
-            "Перед началом ознакомьтесь с условиями использования (публичной офертой):\n{link}\n\n"
+            "Перед началом ознакомьтесь с {link}.\n\n"
             "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету и не действует от его имени.</i>\n\n"
             "Если вы согласны с условиями, нажмите кнопку <b>«Да, согласен»</b> внизу. "
             "Тем самым вы принимаете условия и соглашаетесь, что ваши университетские данные "
@@ -370,8 +373,10 @@ EXTRA_TEXTS = {
         ),
         "terms_btn": "Да, согласен",
         "terms_accepted": "✅ Спасибо! Условия приняты.",
-        "terms_no_link": "через команду /oferta (ссылка скоро будет опубликована)",
-        "oferta": "📄 <b>Условия использования (публичная оферта):</b>\n{link}",
+        "terms_link_text": "условиями использования (публичной офертой)",
+        "terms_no_link": "условиями использования (/oferta, ссылка скоро будет опубликована)",
+        "oferta": "📄 <b>{link}</b> — нажмите, чтобы прочитать.",
+        "oferta_link_text": "Условия использования (публичная оферта)",
         "oferta_missing": "📄 Условия использования ещё не опубликованы. По вопросам обратитесь к администратору.",
         "support_admin_help": (
             "💬 <b>Чат с пользователями</b>\n\n"
