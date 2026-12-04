@@ -133,6 +133,27 @@ EXTRA_TEXTS = {
         "support_failed": "❌ Xabarni yuborib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.",
         "support_from_admin": "👨‍💼 <b>Admin javobi:</b>",
         "support_reply_btn": "↩️ Javob yozish",
+        # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
+        "intro": (
+            "👋 Assalomu alaykum, {name}!\n\n"
+            "🤖 Bu bot — dars jadvalingiz uchun shaxsiy yordamchi:\n"
+            "📅 bugungi, ertangi va haftalik darslar\n"
+            "🟢 «DARS BOSHLANDI!» xabari\n"
+            "⏰ dars oldidan eslatma va ertalabki jadval\n\n"
+            "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
+            "💳 Keyin obuna narxlari:\n"
+            "• 1 oy — 15 000 so‘m\n"
+            "• 3 oy — 39 000 so‘m\n"
+            "• 6 oy — 69 000 so‘m\n"
+            "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
+            "🌐 Tilni tanlang / Выберите язык:"
+        ),
+        "pending": (
+            "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
+            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
+            "admin muddatingizni uzaytiradi."
+        ),
+        "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Foydalanish shartlari</b>\n\n"
             "Botdan foydalanishdan oldin foydalanish shartlari (ommaviy oferta) bilan tanishing:\n{link}\n\n"
@@ -319,6 +340,26 @@ EXTRA_TEXTS = {
         "support_failed": "❌ Не удалось отправить сообщение. Попробуйте чуть позже.",
         "support_from_admin": "👨‍💼 <b>Ответ администратора:</b>",
         "support_reply_btn": "↩️ Ответить",
+        "intro": (
+            "👋 Здравствуйте, {name}!\n\n"
+            "🤖 Этот бот — ваш личный помощник по расписанию:\n"
+            "📅 занятия на сегодня, завтра и неделю\n"
+            "🟢 сообщение «ЗАНЯТИЕ НАЧАЛОСЬ!»\n"
+            "⏰ напоминание перед занятием и утреннее расписание\n\n"
+            "🎁 Первая неделя — <b>БЕСПЛАТНО!</b>\n\n"
+            "💳 Далее стоимость подписки:\n"
+            "• 1 месяц — 15 000 сум\n"
+            "• 3 месяца — 39 000 сум\n"
+            "• 6 месяцев — 69 000 сум\n"
+            "• 1 год — 119 000 сум (4 месяца в подарок!)\n\n"
+            "🌐 Tilni tanlang / Выберите язык:"
+        ),
+        "pending": (
+            "⏳ Ваша заявка отправлена администратору. После одобрения начнётся бесплатная неделя.\n\n"
+            "Для оплаты: переведите на карту → отправьте чек через «💬 Связь с админом» → "
+            "администратор продлит доступ."
+        ),
+        "pay_card": "💳 Карта: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Условия использования</b>\n\n"
             "Перед началом ознакомьтесь с условиями использования (публичной офертой):\n{link}\n\n"

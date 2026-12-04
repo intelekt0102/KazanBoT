@@ -78,6 +78,9 @@ OWNER_ID = int(OWNER_ID)
 # Ommaviy oferta (foydalanish shartlari) havolasi: Telegraph sahifasi, kanal posti va h.k.
 OFFER_URL = (os.getenv("OFFER_URL") or "").strip()
 
+# To'lov kartasi (ixtiyoriy): «kutish» xabarida ko'rsatiladi
+PAYMENT_CARD = (os.getenv("PAYMENT_CARD") or "").strip()
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s"
@@ -437,7 +440,7 @@ async def show_access_status(message: Message, status: str, lang: str):
         await send_terms_prompt(message, lang)
 
     elif status == "pending":
-        await message.answer(texts["pending"])
+        await message.answer(pending_text(lang))
 
     elif status == "rejected":
         await message.answer(texts["rejected"])
@@ -621,10 +624,10 @@ async def start_handler(message: Message, state: FSMContext):
     if lang not in LANGUAGES:
         lang = "uz"
 
-    # Yangi foydalanuvchi
+    # Yangi foydalanuvchi: bot imkoniyatlari, bepul hafta va narxlar + til tanlash
     if status == "pending":
         await message.answer(
-            LANGUAGES[lang]["welcome"].format(
+            LANGUAGES[lang]["intro"].format(
                 name=escape(user.full_name)
             ),
             reply_markup=language_keyboard()
@@ -635,7 +638,7 @@ async def start_handler(message: Message, state: FSMContext):
             await send_terms_prompt(message, lang)
             return
 
-        await message.answer(LANGUAGES[lang]["pending"])
+        await message.answer(pending_text(lang))
         await notify_admin_new_user(user.id)
         return
 
@@ -648,6 +651,17 @@ async def start_handler(message: Message, state: FSMContext):
 # ==========================================
 # OMMAVIY OFERTA (FOYDALANISH SHARTLARI)
 # ==========================================
+
+def pending_text(lang):
+    """«So'rovingiz adminga yuborildi» + to'lov tartibi (karta raqami sozlangan bo'lsa — u ham)."""
+
+    text = LANGUAGES[lang]["pending"]
+
+    if PAYMENT_CARD:
+        text += "\n" + LANGUAGES[lang]["pay_card"].format(card=escape(PAYMENT_CARD))
+
+    return text
+
 
 def offer_link(lang):
     return escape(OFFER_URL) if OFFER_URL else LANGUAGES[lang]["terms_no_link"]
@@ -745,7 +759,7 @@ async def accept_terms_flow(user_id, reply):
     if status == "pending":
         # «Ha» klaviaturasi olib tashlanadi; so'rov endi adminga ketadi
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
-        await reply(LANGUAGES[lang]["pending"])
+        await reply(pending_text(lang))
         await notify_admin_new_user(user_id)
     elif status == "approved":
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=main_keyboard(lang, user_id))

@@ -78,6 +78,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
 - 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
+- 👋 Ilk /start: bot imkoniyatlari, 1 hafta bepul va obuna narxlari (`intro` matni, texts_extra.py) + til tanlash.
 - 📄 Foydalanish shartlari (1.2-band): `/start` dan keyin talaba «Ha, roziman» tugmasini bosmaguncha (qo'lda «ha» ham bo'ladi; ruscha «Да, согласен») so'rovi adminga
   bormaydi va bot ishlamaydi (avvaldan tasdiqlanganlar ham bir marta rozilik beradi; vaqti `users.terms_accepted_at`).
   Havola — `OFFER_URL` muhit o'zgaruvchisi; `/oferta` buyrug'i, «Yordam»da havola va «Bot norasmiy» izohi.
@@ -106,6 +107,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 | `PORTAL_HTTP` | (ixtiyoriy) `0` — HTTP-kirishni o'chirib, faqat Chromium ishlatadi |
 | `LOGIN_IMAGE_PATH` | (ixtiyoriy) kirish rasmi yo'li. Standart: `reply_images.webp` (yoki `.jpg/.png`) — `main.py` bilan bir papkada |
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
+| `PAYMENT_CARD` | (ixtiyoriy) to'lov kartasi raqami — «so'rovingiz yuborildi» xabarida ko'rsatiladi |
 | `OFFER_URL` | (ixtiyoriy) ommaviy oferta havolasi (Telegraph sahifasi, kanal posti). Bo'lmasa `/oferta` «hali e'lon qilinmagan» deydi |
 | `LOGIN_IMAGE2_PATH` | (ixtiyoriy) do-kazankiu.ru ga kirish rasmi yo'li. Standart: `reply_images2.png` (yoki `.jpg/.jpeg/.webp`) — `main.py` bilan bir papkada |
 | `MOODLE_BASE_URL` | (ixtiyoriy) ikkinchi sayt manzili, standart `https://do-kazankiu.ru` |
