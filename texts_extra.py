@@ -22,6 +22,16 @@ EXTRA_TEXTS = {
         "today_title": "📅 <b>Bugungi darslar</b> ({date})",
         "tomorrow_title": "⏭ <b>Ertangi darslar</b> ({date})",
         "no_tomorrow_lessons": "📭 Ertaga dars yo‘q.",
+        "day_off_today": "🌿 Bugun yakshanba. Darslar yo‘q — dam olish kuni.",
+        "day_off_tomorrow": "🌿 Ertaga yakshanba. Darslar yo‘q — dam olish kuni.",
+        "tomorrow_stale": (
+            "⚠️ <b>{sites}</b> hozir javob bermadi. Shu sayt uchun oxirgi saqlangan jadval ko‘rsatildi — "
+            "keyingi o‘zgarishlar unda bo‘lmasligi mumkin."
+        ),
+        "tomorrow_missing": (
+            "⚠️ <b>{sites}</b> hozir javob bermadi — shu saytdagi ertangi darslar ko‘rsatilmadi. "
+            "Birozdan keyin qayta urinib ko‘ring."
+        ),
         "settings_title": "⚙️ <b>Sozlamalar</b>",
         "settings_text": (
             "⚙️ <b>Sozlamalar</b>\n\n"
@@ -35,6 +45,7 @@ EXTRA_TEXTS = {
         "set_start": "🟢 Dars boshlanganda",
         "started_title": "🟢 <b>DARS BOSHLANDI!</b>",
         "started_estimated": "<i>≈ Sayt javob bermadi — dars jadvaldagi vaqt bo‘yicha boshlangan deb hisoblandi.</i>",
+        "started_early": "<i>Sayt darsni jadvaldagi vaqtdan oldin ochdi.</i>",
         "min_short": "daq",
         "on": "yoqilgan",
         "off": "o‘chirilgan",
@@ -236,6 +247,16 @@ EXTRA_TEXTS = {
         "today_title": "📅 <b>Занятия на сегодня</b> ({date})",
         "tomorrow_title": "⏭ <b>Занятия на завтра</b> ({date})",
         "no_tomorrow_lessons": "📭 Завтра занятий нет.",
+        "day_off_today": "🌿 Сегодня воскресенье. Занятий нет — выходной день.",
+        "day_off_tomorrow": "🌿 Завтра воскресенье. Занятий нет — выходной день.",
+        "tomorrow_stale": (
+            "⚠️ <b>{sites}</b> сейчас не ответил. Для этого сайта показано последнее сохранённое расписание — "
+            "последних изменений в нём может не быть."
+        ),
+        "tomorrow_missing": (
+            "⚠️ <b>{sites}</b> сейчас не ответил — занятия с этого сайта на завтра не показаны. "
+            "Попробуйте чуть позже."
+        ),
         "settings_title": "⚙️ <b>Настройки</b>",
         "settings_text": (
             "⚙️ <b>Настройки</b>\n\n"
@@ -249,6 +270,7 @@ EXTRA_TEXTS = {
         "set_start": "🟢 При начале занятия",
         "started_title": "🟢 <b>ЗАНЯТИЕ НАЧАЛОСЬ!</b>",
         "started_estimated": "<i>≈ Сайт не ответил — начало определено по времени в расписании.</i>",
+        "started_early": "<i>Сайт открыл занятие раньше времени по расписанию.</i>",
         "min_short": "мин",
         "on": "включены",
         "off": "выключены",

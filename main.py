@@ -513,10 +513,20 @@ async def send_schedule_to_user(
             **({"timeout_seconds": NOW_TIMEOUT_SECONDS} if fresh_needed else {})
         )
 
-        if today_only:
-            schedule = get_today_schedule(schedule, lang)
+        # Bugungi kun bir marta aniqlanadi (kun nomi, «dam olish» va sarlavha bir xil vaqtdan)
+        now = datetime.now(TZ)
 
-        if not schedule:
+        if today_only:
+            schedule = get_today_schedule(schedule, lang, now=now)
+
+        has_lessons = any(day.get("lessons") for day in schedule or [])
+
+        if today_only and not has_lessons and now.weekday() == 6:
+            # Yakshanba — dam olish kuni
+            await status_message.edit_text(texts["day_off_today"])
+            return
+
+        if not has_lessons:
             result_text = (
                 "📭 Bugun darslaringiz topilmadi."
                 if lang == "uz" and today_only
@@ -548,7 +558,7 @@ async def send_schedule_to_user(
         # Bugungi jadval sarlavhasi kun va sana bilan: «📅 Bugungi darslar (Juma: 04.12.2026)»
         if today_only and chunks:
             title = texts["today_title"].format(
-                date=day_with_date(datetime.now(TZ), lang)
+                date=day_with_date(now, lang)
             )
             chunks[0] = f"{title}\n\n{chunks[0]}"
 
@@ -603,7 +613,9 @@ async def send_schedule_to_user(
             await message.answer(error_text)
 
 
-TODAY_FRESH_BEFORE_MINUTES = 2   # dars boshlanishidan shuncha oldin «Bugungi darslar» saytni qayta tekshiradi
+# Dars boshlanishidan shuncha oldin «Bugungi darslar» saytni qayta tekshiradi: ustoz darsni vaqtidan
+# oldin ochishi mumkin (masalan 17:30 darsi 17:10 da) — buni ham ko'rsatish uchun
+TODAY_FRESH_BEFORE_MINUTES = 30
 
 
 async def today_needs_fresh_check(telegram_id, lang, now=None):
@@ -1686,12 +1698,16 @@ async def send_tomorrow_lessons(message: Message, lang: str):
 
     now = datetime.now(TZ)
 
+    next_week = now.weekday() == 6
+
     try:
-        if now.weekday() == 6:
-            # Yakshanba: ertaga — keyingi haftaning dushanbasi
+        if next_week:
+            # Yakshanba: ertaga — keyingi haftaning dushanbasi (saqlanmaydi: javob bermagan
+            # saytning darslari ro'yxatda bo'lmaydi)
             schedule = await fetch_schedule_for_week(user_id, lang, week=1)
+            stale = False
         else:
-            schedule, _, _ = await get_student_schedule_data(
+            schedule, _, stale = await get_student_schedule_data(
                 user_id, lang, max_age_minutes=120
             )
 
@@ -1700,20 +1716,29 @@ async def send_tomorrow_lessons(message: Message, lang: str):
         await loading.edit_text(texts["fetch_error"])
         return
 
+    # Sayt javob bermagan bo'lsa — qaysi sayt ekani aytiladi (bugungi/hozirgi darslardagidek)
+    failed = service_failed_sites(user_id) if (stale or next_week) else []
+    warning = ""
+
+    if failed:
+        key = "tomorrow_missing" if next_week else "tomorrow_stale"
+        warning = "\n\n" + texts[key].format(sites=", ".join(failed))
+
     days = get_tomorrow_schedule(schedule, now)
 
-    if not days or not days[0].get("lessons"):
-        await loading.edit_text(texts["no_tomorrow_lessons"])
-        return
-
     tomorrow = now + timedelta(days=1)
+
+    if not days or not days[0].get("lessons"):
+        empty = texts["day_off_tomorrow"] if tomorrow.weekday() == 6 else texts["no_tomorrow_lessons"]
+        await loading.edit_text(empty + warning)
+        return
 
     title = texts["tomorrow_title"].format(date=day_with_date(tomorrow, lang))
 
     # Har bir sayt uchun «Saytdagi jadval» tugmasi (bugungi/haftalik jadvaldagidek).
     # Yakshanba kuni ertangi dars keyingi haftada — 1-sayt tugmasi keyingi hafta sahifasini ochadi.
     await loading.edit_text(
-        f"{title}\n\n{format_schedule(days, lang, show_day=False)}",
+        f"{title}\n\n{format_schedule(days, lang, show_day=False)}{warning}",
         reply_markup=site_keyboard(days, lang, week=1 if now.weekday() == 6 else 0),
         disable_web_page_preview=True
     )
@@ -1789,6 +1814,9 @@ async def send_current_lessons(message: Message, lang: str):
         for _, lesson in shown:
             # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)», «⏳ Boshlanishi kutilmoqda»
             parts.append(format_lesson(lesson, lang, show_status=True, now=now))
+    elif now.weekday() == 6 and not any(day.get("lessons") for day in today):
+        # Yakshanba, bugun dars yo'q — dam olish kuni
+        parts.append(texts["day_off_today"])
     else:
         parts.append(texts["now_none"])
 

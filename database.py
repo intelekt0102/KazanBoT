@@ -276,25 +276,36 @@ async def update_user_status(telegram_id, status):
         """, telegram_id, status)
 
 
-async def save_student_schedule(telegram_id, schedule_data, lang="uz"):
+async def save_student_schedule(telegram_id, schedule_data, lang="uz", fetched_at=None):
+    """
+    fetched_at — saytga so'rov BOSHLANGAN vaqt. Bazada undan yangiroq jadval bo'lsa
+    (keyinroq boshlangan so'rov oldinroq tugagan), eski javob yozilmaydi.
+    fetched_at=None (login / yangi akkaunt) — har doim yoziladi, vaqt — NOW().
+    Qaytaradi: True — saqlandi, False — bazadagi yangiroq jadval qoldi.
+    """
+
     schedule_json = json.dumps(
         schedule_data,
         ensure_ascii=False
     )
 
     async with pool.acquire() as conn:
-        await conn.execute("""
+        status = await conn.execute("""
             INSERT INTO student_schedules (
                 telegram_id, schedule_data, lang, fetched_at, updated_at
             )
-            VALUES ($1, $2::jsonb, $3, NOW(), NOW())
+            VALUES ($1, $2::jsonb, $3, COALESCE($4::timestamptz, NOW()), NOW())
             ON CONFLICT (telegram_id)
             DO UPDATE SET
                 schedule_data = EXCLUDED.schedule_data,
                 lang = EXCLUDED.lang,
-                fetched_at = NOW(),
+                fetched_at = EXCLUDED.fetched_at,
                 updated_at = NOW()
-        """, telegram_id, schedule_json, lang)
+            WHERE $4::timestamptz IS NULL
+               OR student_schedules.fetched_at <= EXCLUDED.fetched_at
+        """, telegram_id, schedule_json, lang, fetched_at)
+
+    return str(status).endswith(" 1")
 
 async def get_student_schedule(telegram_id):
     async with pool.acquire() as conn:
@@ -641,14 +652,20 @@ async def get_moodle_account(telegram_id, with_credentials=False):
     return account
 
 
-async def save_moodle_events(telegram_id, events):
+async def save_moodle_events(telegram_id, events, fetched_at=None):
+    """fetched_at — so'rov boshlangan vaqt; bazada yangiroq kalendar bo'lsa, eski javob yozilmaydi."""
+
     async with pool.acquire() as conn:
-        await conn.execute("""
+        status = await conn.execute("""
             INSERT INTO moodle_schedules (telegram_id, events, fetched_at)
-            VALUES ($1, $2::jsonb, NOW())
+            VALUES ($1, $2::jsonb, COALESCE($3::timestamptz, NOW()))
             ON CONFLICT (telegram_id)
-            DO UPDATE SET events = EXCLUDED.events, fetched_at = NOW()
-        """, telegram_id, json.dumps(events, ensure_ascii=False))
+            DO UPDATE SET events = EXCLUDED.events, fetched_at = EXCLUDED.fetched_at
+            WHERE $3::timestamptz IS NULL
+               OR moodle_schedules.fetched_at <= EXCLUDED.fetched_at
+        """, telegram_id, json.dumps(events, ensure_ascii=False), fetched_at)
+
+    return str(status).endswith(" 1")
 
 
 async def get_moodle_events(telegram_id):

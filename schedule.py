@@ -60,6 +60,8 @@ LABELS = {
         "st_past": "✓ Tugagan",
         "unknown": "Noma'lum dars",
         "empty": "📭 Hozircha darslar topilmadi.",
+        "day_off": "🌿 Darslar yo‘q — dam olish kuni",
+        "no_lessons_day": "📭 Dars yo‘q",
         "hours": "soat",
         "minutes": "daqiqa",
     },
@@ -76,6 +78,8 @@ LABELS = {
         "st_past": "✓ Закончилось",
         "unknown": "Неизвестное занятие",
         "empty": "📭 На данный момент занятия не найдены.",
+        "day_off": "🌿 Занятий нет — выходной день",
+        "no_lessons_day": "📭 Занятий нет",
         "hours": "ч",
         "minutes": "мин",
     },
@@ -372,6 +376,11 @@ LAST_LESSON_MIN_MINUTES = 80
 # kechikib o'tkazadi: boshlanganidan shuncha vaqt o'tgach, sayt hali «davom etmoqda» desa ham, dars tugagan.
 MAX_LESSON_MINUTES = 165
 
+# 1-sayt darsni jadvaldagi vaqtdan OLDIN ochishi mumkin (masalan 17:30 darsi 17:10 da). Sayt kunning
+# darslarini oldindan ham «ochiq» ko'rsatishi mumkin, shuning uchun «ochiq» belgisi faqat boshlanishdan
+# shuncha daqiqa oldingacha «dars boshlandi» deb hisoblanadi.
+EARLY_OPEN_MINUTES = 30
+
 _RANGE_RE = re.compile(r"(\d{1,2})[:.](\d{2})\D+(\d{1,2})[:.](\d{2})")
 
 
@@ -411,7 +420,8 @@ def lesson_state(lesson, now=None):
 
     - 2-sayt (Google Calendar): kalendardagi aniq boshlanish-tugash vaqti.
     - 1-sayt, saytdan yangi: saytning belgisi (ws-lesson-live / past) + vaqt; dars eng ko'pi 2 soat 45 daqiqa.
-      Vaqti kelgan, lekin sayt hali ochmagan dars — "waiting".
+      Vaqti kelgan, lekin sayt hali ochmagan dars — "waiting". Sayt darsni vaqtidan OLDIN ochgan
+      bo'lsa (ws-lesson-live, boshlanishga EARLY_OPEN_MINUTES yoki kamroq qolganda) — "live".
     - 1-sayt, eski keshdan (lesson["stale"]): vaqt bo'yicha; 80 daqiqa ichida "live" (estimated),
       80 daqiqadan 2:45 gacha ham "live" (maybe — faqat ichki belgi, ko'rinishda «taxminan»), keyin "past".
     Darslar ustma-ust tushishi mumkin: boshqa darslarga qaralmaydi.
@@ -436,7 +446,17 @@ def lesson_state(lesson, now=None):
         state = "past"
 
     elif now < start:
-        state = "upcoming"
+        # Ustoz darsni jadvaldagi vaqtdan OLDIN ochishi mumkin (masalan 17:30 darsi 17:10 da):
+        # sayt EARLY_OPEN_MINUTES ichida «davom etmoqda» desa — dars boshlangan. Faqat saytdan YANGI
+        # ma'lumot: eski keshdagi «ochiq» belgisi qachon qo'yilgani noma'lum (sayt oldindan ham ochadi)
+        if (
+            lesson.get("status") == "live"
+            and not lesson.get("stale")
+            and now >= start - timedelta(minutes=EARLY_OPEN_MINUTES)
+        ):
+            state = "live"
+        else:
+            state = "upcoming"
 
     elif lesson.get("stale"):
         state = "live"
@@ -607,6 +627,12 @@ def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=T
 
         for lesson in day.get("lessons", []):
             parts.append(format_lesson(lesson, lang, show_status=show_status, now=now))
+
+        if show_day and not day.get("lessons"):
+            # Haftalik jadvalda darssiz kun bo'sh sarlavha bo'lib qolmasin
+            parts[0] += "\n" + (
+                labels["day_off"] if day_index(day.get("day")) == 6 else labels["no_lessons_day"]
+            )
 
         messages.append("\n\n".join(parts))
 

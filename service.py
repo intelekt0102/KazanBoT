@@ -200,6 +200,10 @@ async def _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes):
         if not credentials:
             raise ValueError("Portal hisobi ulanmagan.")
 
+        # So'rov boshlangan vaqt: sayt sekin javob bersa, bu orada boshqa (yangiroq) so'rov jadvalni
+        # yangilagan bo'lishi mumkin — eski javob uni o'chirib yubormasin
+        started_at = datetime.now(timezone.utc)
+
         page_html = await get_portal_schedule(
             username=credentials["username"],
             password=credentials["password"],
@@ -208,7 +212,16 @@ async def _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes):
 
         schedule = parse_schedule(page_html)
 
-        await database.save_student_schedule(telegram_id, schedule, lang)
+        saved = await database.save_student_schedule(
+            telegram_id, schedule, lang, fetched_at=started_at
+        )
+
+        if saved is False:
+            newer = await _load_kiu_cached(telegram_id)
+
+            if newer and newer["same_week"]:
+                logger.info("Kechikkan javob tashlandi — bazada yangiroq jadval bor (ID: %s)", telegram_id)
+                return newer["data"], False, False
 
         return schedule, False, False
 
@@ -278,9 +291,13 @@ async def _refresh_moodle_events(telegram_id, account, now):
             if not calendar_ids:
                 raise
 
+    started_at = datetime.now(timezone.utc)
+
     events = await moodle_portal.fetch_events(calendar_ids, now)
 
-    await database.save_moodle_events(telegram_id, moodle_portal.serialize_events(events))
+    await database.save_moodle_events(
+        telegram_id, moodle_portal.serialize_events(events), fetched_at=started_at
+    )
 
     return events
 
@@ -476,6 +493,79 @@ async def get_student_schedule_data(
     timeout_seconds=None,
 ):
     """
+    Qaytaradi: (jadval, keshdanmi, eskirgan_keshmi) — batafsil: _schedule_data_locked.
+    Bitta talabaning so'rovlari navbat bilan (qulf). timeout_seconds berilsa, qulfni kutish ham shu vaqtga
+    kiradi: shu talabaning boshqa so'rovi (fondagi yangilash, kalendar) hali tugamagan bo'lsa —
+    kutib qolmasdan saqlangan jadval («Hozirgi darslar» 10 soniyadan oshmasin).
+    """
+
+    lock = _lock_for(telegram_id)
+
+    if not timeout_seconds:
+        async with lock:
+            return await _schedule_data_locked(
+                telegram_id, lang, force_refresh, max_age_minutes, None
+            )
+
+    waited_from = asyncio.get_running_loop().time()
+
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout_seconds)
+
+    except asyncio.TimeoutError:
+        logger.warning(
+            "Shu talabaning boshqa so'rovi %s soniyada tugamadi (ID: %s) — saqlangan jadval.",
+            timeout_seconds, telegram_id
+        )
+        return await _saved_schedule_only(telegram_id, lang)
+
+    try:
+        left = timeout_seconds - (asyncio.get_running_loop().time() - waited_from)
+
+        return await _schedule_data_locked(
+            telegram_id, lang, force_refresh, max_age_minutes, max(left, 0.01)
+        )
+
+    finally:
+        lock.release()
+
+
+async def _saved_schedule_only(telegram_id, lang):
+    """
+    Saytga bormasdan saqlangan jadval (qulf band bo'lganda). 1-sayt darslarining holati eskirgan bo'lishi
+    mumkin — «taxminan» belgisi bilan; 2-sayt darslari kalendar vaqti bo'yicha (aniq).
+    """
+
+    cached = await load_cached_schedule(telegram_id, lang)
+
+    if not cached or not cached["same_week"]:
+        raise TimeoutError("Sayt hozir band va saqlangan jadval yo'q")
+
+    kiu_connected = await database.has_kiu_account(telegram_id)
+    _failed_sites[telegram_id] = {UNI1_LABEL} if kiu_connected else set()
+
+    if not kiu_connected:
+        return cached["data"], True, False
+
+    data = [
+        {**day, "lessons": [
+            lesson if lesson.get("source") == "moodle" else {**lesson, "stale": True}
+            for lesson in day.get("lessons", [])
+        ]}
+        for day in cached["data"] or []
+    ]
+
+    return data, True, True
+
+
+async def _schedule_data_locked(
+    telegram_id,
+    lang="uz",
+    force_refresh=False,
+    max_age_minutes=120,
+    timeout_seconds=None,
+):
+    """
     Qaytaradi: (jadval, keshdanmi, eskirgan_keshmi)
     - Kesh yangi va shu haftaniki bo'lsa, saytga bormaymiz.
     - Sayt ishlamasa, shu haftaning eski keshi ko'rsatiladi (eskirgan_keshmi=True).
@@ -485,102 +575,101 @@ async def get_student_schedule_data(
     Qaysi saytlar javob bermagani — failed_sites(telegram_id).
     """
 
-    async with _lock_for(telegram_id):
-        now = datetime.now(TZ)
+    now = datetime.now(TZ)
 
-        kiu_connected = await database.has_kiu_account(telegram_id)
-        account = await database.get_moodle_account(telegram_id)
+    kiu_connected = await database.has_kiu_account(telegram_id)
+    account = await database.get_moodle_account(telegram_id)
 
-        if not kiu_connected and not account:
-            raise ValueError("Portal hisobi ulanmagan.")
+    if not kiu_connected and not account:
+        raise ValueError("Portal hisobi ulanmagan.")
 
-        async def kiu_fallback():
-            cached = await _load_kiu_cached(telegram_id)
+    async def kiu_fallback():
+        cached = await _load_kiu_cached(telegram_id)
 
-            if cached and cached["same_week"]:
-                return cached["data"], True, True
+        if cached and cached["same_week"]:
+            return cached["data"], True, True
 
-            raise TimeoutError(f"{UNI1_LABEL} javob bermadi va saqlangan jadval yo'q")
+        raise TimeoutError(f"{UNI1_LABEL} javob bermadi va saqlangan jadval yo'q")
 
-        async def moodle_fallback():
-            cached = await database.get_moodle_events(telegram_id)
+    async def moodle_fallback():
+        cached = await database.get_moodle_events(telegram_id)
 
-            if cached:
-                days = moodle_portal.build_week(
-                    moodle_portal.deserialize_events(cached["events"]), now,
-                    lang=lang, portal_url=account.get("schedule_url"),
-                )
-                return days, True, True
-
-            raise TimeoutError(f"{UNI2_LABEL} javob bermadi va saqlangan jadval yo'q")
-
-        # Ikkala sayt parallel: 1-sayt (portal) va 2-sayt (Google Calendar) bir vaqtda
-        kiu_result, moodle_result = await _run_parallel(
-            _with_deadline(
-                _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes),
-                timeout_seconds, kiu_fallback,
-            ) if kiu_connected else _nothing(),
-            _with_deadline(
-                _moodle_schedule(telegram_id, account, lang, now, force_refresh, max_age_minutes),
-                timeout_seconds, moodle_fallback,
-            ) if account else _nothing(),
-        )
-
-        failed = set()
-
-        if kiu_connected and (
-            isinstance(kiu_result, Exception) or (kiu_result is not None and kiu_result[2])
-        ):
-            failed.add(UNI1_LABEL)
-
-        if account and (
-            isinstance(moodle_result, Exception) or (moodle_result is not None and moodle_result[2])
-        ):
-            failed.add(UNI2_LABEL)
-
-        _failed_sites[telegram_id] = failed
-
-        kiu_data, kiu_cache, kiu_stale, kiu_error = None, True, False, None
-
-        if isinstance(kiu_result, Exception):
-            kiu_error = kiu_result
-        elif kiu_result is not None:
-            kiu_data, kiu_cache, kiu_stale = kiu_result
-
-            if kiu_stale:
-                kiu_data = mark_stale(kiu_data)
-
-        if not account:
-            if kiu_error is not None:
-                raise kiu_error
-
-            return kiu_data, kiu_cache, kiu_stale
-
-        if isinstance(moodle_result, Exception):
-            if not kiu_connected or kiu_error is not None:
-                raise (kiu_error or moodle_result)
-
-            # Ikkinchi sayt ishlamadi — birinchisining jadvali ko'rsatiladi
-            return kiu_data, kiu_cache, True
-
-        moodle_days, moodle_cache, moodle_stale = moodle_result
-
-        if kiu_error is not None:
-            if isinstance(kiu_error, PortalAuthenticationError):
-                _auth_failures.add(telegram_id)
-
-            logger.warning(
-                "uz.do-kazankiu.ru jadvali olinmadi, faqat do-kazankiu.ru ko'rsatildi. ID: %s",
-                telegram_id
+        if cached:
+            days = moodle_portal.build_week(
+                moodle_portal.deserialize_events(cached["events"]), now,
+                lang=lang, portal_url=account.get("schedule_url"),
             )
+            return days, True, True
 
-            return merge_schedules(None, moodle_days, label_sources=True), moodle_cache, True
+        raise TimeoutError(f"{UNI2_LABEL} javob bermadi va saqlangan jadval yo'q")
 
-        return (
-            merge_schedules(kiu_data, moodle_days, label_sources=kiu_connected),
-            kiu_cache and moodle_cache,
-            kiu_stale or moodle_stale,
+    # Ikkala sayt parallel: 1-sayt (portal) va 2-sayt (Google Calendar) bir vaqtda
+    kiu_result, moodle_result = await _run_parallel(
+        _with_deadline(
+            _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes),
+            timeout_seconds, kiu_fallback,
+        ) if kiu_connected else _nothing(),
+        _with_deadline(
+            _moodle_schedule(telegram_id, account, lang, now, force_refresh, max_age_minutes),
+            timeout_seconds, moodle_fallback,
+        ) if account else _nothing(),
+    )
+
+    failed = set()
+
+    if kiu_connected and (
+        isinstance(kiu_result, Exception) or (kiu_result is not None and kiu_result[2])
+    ):
+        failed.add(UNI1_LABEL)
+
+    if account and (
+        isinstance(moodle_result, Exception) or (moodle_result is not None and moodle_result[2])
+    ):
+        failed.add(UNI2_LABEL)
+
+    _failed_sites[telegram_id] = failed
+
+    kiu_data, kiu_cache, kiu_stale, kiu_error = None, True, False, None
+
+    if isinstance(kiu_result, Exception):
+        kiu_error = kiu_result
+    elif kiu_result is not None:
+        kiu_data, kiu_cache, kiu_stale = kiu_result
+
+        if kiu_stale:
+            kiu_data = mark_stale(kiu_data)
+
+    if not account:
+        if kiu_error is not None:
+            raise kiu_error
+
+        return kiu_data, kiu_cache, kiu_stale
+
+    if isinstance(moodle_result, Exception):
+        if not kiu_connected or kiu_error is not None:
+            raise (kiu_error or moodle_result)
+
+        # Ikkinchi sayt ishlamadi — birinchisining jadvali ko'rsatiladi
+        return kiu_data, kiu_cache, True
+
+    moodle_days, moodle_cache, moodle_stale = moodle_result
+
+    if kiu_error is not None:
+        if isinstance(kiu_error, PortalAuthenticationError):
+            _auth_failures.add(telegram_id)
+
+        logger.warning(
+            "uz.do-kazankiu.ru jadvali olinmadi, faqat do-kazankiu.ru ko'rsatildi. ID: %s",
+            telegram_id
         )
+
+        return merge_schedules(None, moodle_days, label_sources=True), moodle_cache, True
+
+    return (
+        merge_schedules(kiu_data, moodle_days, label_sources=kiu_connected),
+        kiu_cache and moodle_cache,
+        kiu_stale or moodle_stale,
+    )
 
 
 async def fetch_schedule_for_week(telegram_id, lang="uz", week=1):
@@ -613,6 +702,19 @@ async def fetch_schedule_for_week(telegram_id, lang="uz", week=1):
     )
 
     kiu_days, kiu_error = None, None
+
+    # «Ertangi darslar» (yakshanba) ogohlantirishi uchun: qaysi sayt javob bermadi
+    failed = set()
+
+    if credentials and isinstance(kiu_result, Exception):
+        failed.add(UNI1_LABEL)
+
+    if account and (
+        isinstance(moodle_result, Exception) or (moodle_result is not None and moodle_result[2])
+    ):
+        failed.add(UNI2_LABEL)
+
+    _failed_sites[telegram_id] = failed
 
     if isinstance(kiu_result, Exception):
         if not account:
