@@ -114,7 +114,8 @@ async def connect_db():
             ALTER TABLE users
                 ADD COLUMN IF NOT EXISTS access_until TIMESTAMPTZ,
                 ADD COLUMN IF NOT EXISTS access_period TEXT,
-                ADD COLUMN IF NOT EXISTS expiry_warned BOOLEAN NOT NULL DEFAULT FALSE
+                ADD COLUMN IF NOT EXISTS expiry_warned BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ
         """)
 
         # Admin bilan suhbat: qaysi chatdagi qaysi xabar qaysi suhbatdoshga tegishli
@@ -200,6 +201,17 @@ async def is_approved(telegram_id):
             FROM users
             WHERE telegram_id = $1
         """, telegram_id))
+
+
+async def accept_terms(telegram_id):
+    """Foydalanuvchi ommaviy ofertani qabul qildi (birinchi rozilik vaqti saqlanadi)."""
+
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            UPDATE users
+            SET terms_accepted_at = COALESCE(terms_accepted_at, NOW()), updated_at = NOW()
+            WHERE telegram_id = $1
+        """, telegram_id)
 
 
 async def grant_access(telegram_id, until, period):

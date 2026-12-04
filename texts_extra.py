@@ -133,6 +133,19 @@ EXTRA_TEXTS = {
         "support_failed": "❌ Xabarni yuborib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.",
         "support_from_admin": "👨‍💼 <b>Admin javobi:</b>",
         "support_reply_btn": "↩️ Javob yozish",
+        "terms_prompt": (
+            "📄 <b>Foydalanish shartlari</b>\n\n"
+            "Botdan foydalanishdan oldin foydalanish shartlari (ommaviy oferta) bilan tanishing:\n{link}\n\n"
+            "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas va universitet nomidan ish yuritmaydi.</i>\n\n"
+            "Shartlarga rozi bo‘lsangiz, pastdagi <b>«Ha, roziman»</b> tugmasini bosing. "
+            "Shu bilan siz shartlarni qabul qilasiz va universitet ma’lumotlaringiz (login va parolingiz) "
+            "faqat xizmat ko‘rsatish uchun ishlatilishiga rozilik bildirasiz."
+        ),
+        "terms_btn": "Ha, roziman",
+        "terms_accepted": "✅ Rahmat! Shartlar qabul qilindi.",
+        "terms_no_link": "/oferta buyrug‘i orqali (havola tez orada e’lon qilinadi)",
+        "oferta": "📄 <b>Foydalanish shartlari (ommaviy oferta):</b>\n{link}",
+        "oferta_missing": "📄 Foydalanish shartlari hali e’lon qilinmagan. Savollar bo‘yicha administratorga murojaat qiling.",
         "support_admin_help": (
             "💬 <b>Foydalanuvchilar bilan suhbat</b>\n\n"
             "Foydalanuvchilar yozgan xabar va rasmlar shu yerga keladi.\n"
@@ -169,8 +182,10 @@ EXTRA_TEXTS = {
             "/settings — eslatma sozlamalari\n"
             "/connect — tizimga kirish/chiqish\n"
             "/support — admin bilan aloqa (matn va rasm)\n"
-            "/disconnect — ma’lumotlarni o‘chirish\n\n"
-            "Parolingiz shifrlangan holda saqlanadi va faqat jadvalni olish uchun ishlatiladi."
+            "/disconnect — ma’lumotlarni o‘chirish\n"
+            "/oferta — foydalanish shartlari (ommaviy oferta)\n\n"
+            "Parolingiz shifrlangan holda saqlanadi va faqat jadvalni olish uchun ishlatiladi.\n\n"
+            "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas.</i>"
         ),
     },
     "ru": {
@@ -304,6 +319,19 @@ EXTRA_TEXTS = {
         "support_failed": "❌ Не удалось отправить сообщение. Попробуйте чуть позже.",
         "support_from_admin": "👨‍💼 <b>Ответ администратора:</b>",
         "support_reply_btn": "↩️ Ответить",
+        "terms_prompt": (
+            "📄 <b>Условия использования</b>\n\n"
+            "Перед началом ознакомьтесь с условиями использования (публичной офертой):\n{link}\n\n"
+            "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету и не действует от его имени.</i>\n\n"
+            "Если вы согласны с условиями, нажмите кнопку <b>«Да, согласен»</b> внизу. "
+            "Тем самым вы принимаете условия и соглашаетесь, что ваши университетские данные "
+            "(логин и пароль) используются только для оказания услуги."
+        ),
+        "terms_btn": "Да, согласен",
+        "terms_accepted": "✅ Спасибо! Условия приняты.",
+        "terms_no_link": "через команду /oferta (ссылка скоро будет опубликована)",
+        "oferta": "📄 <b>Условия использования (публичная оферта):</b>\n{link}",
+        "oferta_missing": "📄 Условия использования ещё не опубликованы. По вопросам обратитесь к администратору.",
         "support_admin_help": (
             "💬 <b>Чат с пользователями</b>\n\n"
             "Сюда приходят сообщения и фото пользователей.\n"
@@ -340,8 +368,10 @@ EXTRA_TEXTS = {
             "/settings — настройки напоминаний\n"
             "/connect — вход/выход\n"
             "/support — связь с администратором (текст и фото)\n"
-            "/disconnect — удалить мои данные\n\n"
-            "Пароль хранится в зашифрованном виде и используется только для получения расписания."
+            "/disconnect — удалить мои данные\n"
+            "/oferta — условия использования (публичная оферта)\n\n"
+            "Пароль хранится в зашифрованном виде и используется только для получения расписания.\n\n"
+            "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету.</i>"
         ),
     },
 }

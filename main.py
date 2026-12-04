@@ -43,11 +43,12 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram import Bot, Dispatcher, F
-from aiogram.filters import CommandStart, Command
+from aiogram.filters import CommandStart, Command, StateFilter
 from aiogram.types import (
     Message,
     CallbackQuery,
     ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
     KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
@@ -73,6 +74,9 @@ if not OWNER_ID:
     raise RuntimeError("OWNER_ID Railway Variables ichida topilmadi!")
 
 OWNER_ID = int(OWNER_ID)
+
+# Ommaviy oferta (foydalanish shartlari) havolasi: Telegraph sahifasi, kanal posti va h.k.
+OFFER_URL = (os.getenv("OFFER_URL") or "").strip()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -428,7 +432,11 @@ def effective_status(user):
 async def show_access_status(message: Message, status: str, lang: str):
     texts = LANGUAGES[lang]
 
-    if status == "pending":
+    if status in ("pending", "approved") and not await has_accepted_terms(message.from_user.id):
+        # Avval ommaviy oferta: rozilik bermaguncha so'rov adminga bormaydi, bot ishlamaydi
+        await send_terms_prompt(message, lang)
+
+    elif status == "pending":
         await message.answer(texts["pending"])
 
     elif status == "rejected":
@@ -622,29 +630,170 @@ async def start_handler(message: Message, state: FSMContext):
             reply_markup=language_keyboard()
         )
 
+        if not await has_accepted_terms(user.id):
+            # Avval ommaviy oferta; so'rov adminga «✅ Shartlarga roziman» bosilgandan keyin boradi
+            await send_terms_prompt(message, lang)
+            return
+
         await message.answer(LANGUAGES[lang]["pending"])
-
-        # Administratorga yangi so‘rov haqida xabar
-        try:
-            await bot.send_message(
-                OWNER_ID,
-                (
-                    "🆕 <b>Yangi foydalanuvchi!</b>\n\n"
-                    f"👤 Ismi: {escape(user.full_name)}\n"
-                    f"🆔 Telegram ID: <code>{user.id}</code>\n"
-                    f"🔗 Username: @{user.username or 'mavjud emas'}"
-                ),
-                reply_markup=approval_keyboard(user.id)
-            )
-        except Exception:
-            logger.exception("Adminga yangi foydalanuvchi xabari yuborilmadi")
-
+        await notify_admin_new_user(user.id)
         return
 
     if status == "approved":
         status = effective_status(await database.get_user(user.id)) or status
 
     await show_access_status(message, status, lang)
+
+
+# ==========================================
+# OMMAVIY OFERTA (FOYDALANISH SHARTLARI)
+# ==========================================
+
+def offer_link(lang):
+    return escape(OFFER_URL) if OFFER_URL else LANGUAGES[lang]["terms_no_link"]
+
+
+# Shartlarning 1.2-bandi: oferta ko'rsatilganda «Ha, roziman» tugmasini bosish bilan qabul qilinadi.
+# Tugma oddiy klaviatura tugmasi — bosilganda «Ha, roziman» matni yuboriladi; qo'lda «ha» yozilsa ham qabul.
+TERMS_YES_WORDS = {"ha", "xa", "ha roziman", "xa roziman", "да", "да согласен", "да согласна"}
+
+
+def is_terms_yes(text):
+    if not isinstance(text, str):
+        return False
+
+    normalized = " ".join(text.replace(",", " ").replace("✅", " ").strip().strip("!.").lower().split())
+
+    return normalized in TERMS_YES_WORDS
+
+
+def terms_keyboard(lang):
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=LANGUAGES[lang]["terms_btn"])]],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+async def has_accepted_terms(telegram_id):
+    if telegram_id == OWNER_ID:
+        return True
+
+    user = await database.get_user(telegram_id)
+
+    return bool(user and user.get("terms_accepted_at"))
+
+
+async def send_terms_prompt(message: Message, lang):
+    await message.answer(
+        LANGUAGES[lang]["terms_prompt"].format(link=offer_link(lang)),
+        reply_markup=terms_keyboard(lang),
+        disable_web_page_preview=True,
+    )
+
+
+async def notify_admin_new_user(telegram_id):
+    """Adminga yangi so'rov: foydalanuvchi shartlarga rozi bo'lgandan keyin yuboriladi."""
+
+    user = await database.get_user(telegram_id)
+
+    if not user:
+        return
+
+    lines = [
+        "🆕 <b>Yangi foydalanuvchi!</b>\n",
+        f"👤 Ismi: {escape(str(user.get('full_name') or '-'))}",
+        f"🆔 Telegram ID: <code>{telegram_id}</code>",
+        f"🔗 Username: @{escape(str(user.get('username') or 'mavjud emas'))}",
+        "📄 Foydalanish shartlariga rozi bo‘ldi ✅",
+    ]
+
+    # Ofertaga ko'ra sinov muddati bir marta beriladi: avval foydalangan bo'lsa, ogohlantiramiz
+    if user.get("access_period"):
+        lines.append(
+            "\n⚠️ <b>Bu foydalanuvchi avval ham botdan foydalangan</b> "
+            f"(oxirgi muddat: {access.period_label(user.get('access_period'))}). "
+            "Bepul sinov muddati qayta berilmaydi."
+        )
+    else:
+        lines.append("\n🎁 Birinchi marta: bepul sinov uchun «✅ 1 hafta» ni tanlang.")
+
+    try:
+        await bot.send_message(OWNER_ID, "\n".join(lines), reply_markup=approval_keyboard(telegram_id))
+    except Exception:
+        logger.exception("Adminga yangi foydalanuvchi xabari yuborilmadi")
+
+
+async def accept_terms_flow(user_id, reply):
+    """
+    Foydalanuvchi ofertani qabul qildi («ha» yozdi). reply — javob yuborish funksiyasi (message.answer).
+    Qaytaradi: True — shu safar qabul qilindi; False — avval qabul qilingan yoki foydalanuvchi yo'q.
+    """
+
+    user = await database.get_user(user_id)
+
+    if not user or user.get("terms_accepted_at"):
+        return False
+
+    lang = await database.get_user_language(user_id)
+    lang = lang if lang in LANGUAGES else "uz"
+
+    await database.accept_terms(user_id)
+
+    status = effective_status(user)
+
+    if status == "pending":
+        # «Ha» klaviaturasi olib tashlanadi; so'rov endi adminga ketadi
+        await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
+        await reply(LANGUAGES[lang]["pending"])
+        await notify_admin_new_user(user_id)
+    elif status == "approved":
+        await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=main_keyboard(lang, user_id))
+    else:
+        await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
+        await reply(
+            LANGUAGES[lang].get(status, LANGUAGES[lang]["pending"]),
+            **({"reply_markup": renew_keyboard(lang)} if status == "expired" else {}),
+        )
+
+    return True
+
+
+# Faqat hech qanday jarayonda bo'lmaganda (suhbat yoki login paytidagi «ha» o'z joyiga boradi)
+@dp.message(StateFilter(None), F.text.func(is_terms_yes))
+async def terms_yes_handler(message: Message):
+    """«ha» / «Ha» / «да» — ofertani qabul qilish. Avval qabul qilgan bo'lsa — oddiy matn kabi."""
+
+    if message.from_user.id == OWNER_ID or not await accept_terms_flow(message.from_user.id, message.answer):
+        lang = await get_approved_lang(message)
+
+        if lang:
+            await send_greeting(message, lang)
+
+
+@dp.callback_query(F.data == "terms:ok")
+async def terms_accept_handler(callback: CallbackQuery):
+    """Oldingi versiyadagi «✅ Shartlarga roziman» tugmasi (eski xabarlar uchun)."""
+
+    await safe_answer(callback)
+
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    await accept_terms_flow(callback.from_user.id, callback.message.answer)
+
+
+@dp.message(Command("oferta"))
+async def oferta_command(message: Message):
+    lang = await database.get_user_language(message.from_user.id)
+    lang = lang if lang in LANGUAGES else "uz"
+
+    if OFFER_URL:
+        await message.answer(LANGUAGES[lang]["oferta"].format(link=escape(OFFER_URL)))
+    else:
+        await message.answer(LANGUAGES[lang]["oferta_missing"])
 
 
 # ==========================================
@@ -1409,6 +1558,10 @@ async def get_approved_lang(message: Message):
 
     if status != "approved":
         await show_access_status(message, status, lang)
+        return None
+
+    if not user.get("terms_accepted_at"):
+        await send_terms_prompt(message, lang)
         return None
 
     return lang
@@ -2797,6 +2950,7 @@ async def main():
         BotCommand(command="connect", description="Tizimga kirish/chiqish"),
         BotCommand(command="disconnect", description="Ma'lumotlarimni o'chirish"),
         BotCommand(command="support", description="Admin bilan aloqa"),
+        BotCommand(command="oferta", description="Foydalanish shartlari"),
         BotCommand(command="help", description="Yordam"),
     ])
     # /admin buyrug'i menyuda ko'rinmaydi (faqat admin uchun): u «🛠 Admin panel» tugmasi bilan ham ochiladi
