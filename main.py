@@ -1710,8 +1710,11 @@ async def send_tomorrow_lessons(message: Message, lang: str):
 
     title = texts["tomorrow_title"].format(date=day_with_date(tomorrow, lang))
 
+    # Har bir sayt uchun «Saytdagi jadval» tugmasi (bugungi/haftalik jadvaldagidek).
+    # Yakshanba kuni ertangi dars keyingi haftada — 1-sayt tugmasi keyingi hafta sahifasini ochadi.
     await loading.edit_text(
         f"{title}\n\n{format_schedule(days, lang, show_day=False)}",
+        reply_markup=site_keyboard(days, lang, week=1 if now.weekday() == 6 else 0),
         disable_web_page_preview=True
     )
 
@@ -1815,10 +1818,11 @@ async def send_current_lessons(message: Message, lang: str):
         pass
 
 
-def site_keyboard(days, lang):
+def site_keyboard(days, lang, week=0):
     """
     Davomatsiz rejim: jadval ostida FAQAT saytdagi jadval tugmalari (dars havolasi yo'q).
     Har bir universitet uchun o'z saytining jadval sahifasi — jadvalda darsi bor saytlar uchun.
+    week: 1-sayt jadval sahifasining haftasi (0 — joriy, 1 — keyingi hafta).
     """
 
     moodle_urls = []
@@ -1837,7 +1841,7 @@ def site_keyboard(days, lang):
     site_buttons = []
 
     if has_kiu_lessons:
-        site_buttons.append((UNI1_LABEL, get_schedule_url(lang)))
+        site_buttons.append((UNI1_LABEL, get_schedule_url(lang, week)))
 
     site_buttons.extend((UNI2_LABEL, url) for url in moodle_urls)
 
