@@ -62,10 +62,10 @@ def _admin_notice(row, reason):
     )
 
 
-async def handle_unreachable(bot, telegram_id, error, notify=True):
+async def handle_unreachable(bot, telegram_id, error, notify=False):
     """
     Foydalanuvchiga xabar yetmadi (Forbidden): belgilaydi, ma'lumotlarini o'chiradi va (birinchi marta)
-    adminga xabar beradi (notify=False — ommaviy tekshiruvda, umumiy hisobot beriladi).
+    notify=True bo'lsa adminga xabar beradi (standart: yo'q — admin so'rovi bilan o'chirilgan; holat admin panel va /stats da ko'rinadi).
     Qaytaradi: sabab (database.LEFT_BLOCKED / LEFT_DELETED) — faqat SHU safar belgilangan bo'lsa ham, avval ham.
     """
 

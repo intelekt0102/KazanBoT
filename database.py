@@ -138,6 +138,15 @@ async def connect_db():
             )
         """)
 
+        # Bot sozlamalari (masalan, /video qo'llanmasining Telegram file_id si)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+
     print("PostgreSQL bilan aloqa o'rnatildi!")
 
 
@@ -934,6 +943,22 @@ async def get_user_ids(status="approved"):
         """, status)
 
     return [row["telegram_id"] for row in rows]
+
+
+async def get_setting(key):
+    async with pool.acquire() as conn:
+        return await conn.fetchval("SELECT value FROM bot_settings WHERE key = $1", key)
+
+
+async def set_setting(key, value):
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO bot_settings (key, value) VALUES ($1, $2)
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+            """,
+            key, value
+        )
 
 
 async def get_reachable_ids():

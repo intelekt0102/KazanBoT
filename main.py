@@ -225,6 +225,7 @@ class ConnectStates(StatesGroup):
 class AdminStates(StatesGroup):
     find = State()              # admin foydalanuvchini qidiryapti (ID / @username / ism)
     broadcast = State()         # admin hammaga yuboriladigan matnni yozyapti
+    set_video = State()         # admin /video qo'llanmasini yuklayapti
 
 
 class SupportStates(StatesGroup):
@@ -1027,6 +1028,73 @@ async def oferta_command(message: Message):
         )
     else:
         await message.answer(LANGUAGES[lang]["oferta_missing"])
+
+
+# ---------- /video — botdan foydalanish bo'yicha video qo'llanma ----------
+# Video GitHub'da emas: admin /setvideo bilan botga bir marta yuboradi, Telegram file_id bazada saqlanadi.
+GUIDE_VIDEO_KEY = "guide_video"
+GUIDE_VIDEO_KINDS = ("video", "animation", "document")
+
+
+async def send_guide_video(chat_id, lang):
+    texts = LANGUAGES[lang if lang in LANGUAGES else "uz"]
+    stored = await database.get_setting(GUIDE_VIDEO_KEY)
+    kind, _, file_id = (stored or "").partition(":")
+
+    if kind not in GUIDE_VIDEO_KINDS or not file_id:
+        await bot.send_message(chat_id, texts["video_missing"])
+        return False
+
+    sender = {"video": bot.send_video, "animation": bot.send_animation, "document": bot.send_document}[kind]
+
+    try:
+        await sender(chat_id, file_id, caption=texts["video_caption"])
+    except TelegramBadRequest:
+        logger.exception("Video qo'llanmani yuborib bo'lmadi (file_id eskirgan?)")
+        await bot.send_message(chat_id, texts["video_missing"])
+        return False
+
+    return True
+
+
+@dp.message(Command("video"))
+async def video_command(message: Message):
+    lang = await database.get_user_language(message.from_user.id)
+    await send_guide_video(message.chat.id, lang)
+
+
+@dp.message(Command("setvideo"), F.from_user.id == OWNER_ID)
+async def set_video_command(message: Message, state: FSMContext):
+    await state.set_state(AdminStates.set_video)
+    await message.answer(
+        "🎬 /video qo'llanmasi uchun videoni yuboring (video yoki fayl sifatida). "
+        "Eskisi bo'lsa, almashtiriladi.\nBekor qilish: /cancel"
+    )
+
+
+async def admin_set_video_handler(message: Message, state: FSMContext):
+    if message.from_user.id != OWNER_ID:
+        await state.clear()
+        return
+
+    video = getattr(message, "video", None)
+    animation = getattr(message, "animation", None)
+    document = getattr(message, "document", None)
+
+    if video:
+        kind, file_id = "video", video.file_id
+    elif animation:
+        kind, file_id = "animation", animation.file_id
+    elif document and str(getattr(document, "mime_type", "") or "").startswith("video/"):
+        kind, file_id = "document", document.file_id
+    else:
+        await message.answer("Bu video emas. Videoni yuboring yoki /cancel.")
+        return
+
+    await database.set_setting(GUIDE_VIDEO_KEY, f"{kind}:{file_id}")
+    await state.clear()
+    await message.answer("✅ Video saqlandi. Foydalanuvchilar uni /video buyrug'i bilan oladi. Mana u qanday boradi:")
+    await send_guide_video(message.chat.id, await _admin_lang())
 
 
 # ==========================================
@@ -3304,6 +3372,7 @@ async def admin_broadcast_handler(message: Message, state: FSMContext):
 
 dp.message.register(admin_find_handler, AdminStates.find)
 dp.message.register(admin_broadcast_handler, AdminStates.broadcast)
+dp.message.register(admin_set_video_handler, AdminStates.set_video)
 
 
 @dp.callback_query(F.data.startswith("sup:"))
@@ -3467,6 +3536,7 @@ async def main():
         BotCommand(command="disconnect", description="Ma'lumotlarimni o'chirish"),
         BotCommand(command="support", description="Admin bilan aloqa"),
         BotCommand(command="oferta", description="Foydalanish shartlari"),
+        BotCommand(command="video", description="Video qo'llanma"),
         BotCommand(command="help", description="Yordam"),
     ])
     # /admin buyrug'i menyuda ko'rinmaydi (faqat admin uchun): u «🛠 Admin panel» tugmasi bilan ham ochiladi

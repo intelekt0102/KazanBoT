@@ -209,6 +209,8 @@ EXTRA_TEXTS = {
             "{access}\n\n"
             "⏳ Admin tasdiqlagach, universitet saytiga qayta kirasiz."
         ),
+        "video_caption": "🎬 Botdan foydalanish bo‘yicha qo‘llanma.\nSavollaringiz bo‘lsa — /support",
+        "video_missing": "🎬 Video qo‘llanma hali yuklanmagan. Savollaringiz bo‘lsa — /support",
         "returned_keep": "🗓 To‘langan muddatingiz saqlangan: <b>{value}</b>",
         "returned_expired": "⌛ Foydalanish muddatingiz tugagan — admin tasdiqlagach, uzaytirishni so‘rashingiz mumkin.",
         "returned_ok": (
@@ -234,7 +236,8 @@ EXTRA_TEXTS = {
             "/connect — tizimga kirish/chiqish\n"
             "/support — admin bilan aloqa (matn va rasm)\n"
             "/disconnect — ma’lumotlarni o‘chirish\n"
-            "/oferta — foydalanish shartlari (ommaviy oferta)\n\n"
+            "/oferta — foydalanish shartlari (ommaviy oferta)\n"
+            "/video — botdan foydalanish bo‘yicha qo‘llanma (video)\n\n"
             "Parolingiz shifrlangan holda saqlanadi va faqat jadvalni olish uchun ishlatiladi.\n\n"
             "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas.</i>"
         ),
@@ -444,6 +447,8 @@ EXTRA_TEXTS = {
             "{access}\n\n"
             "⏳ После подтверждения администратором вы снова войдёте на сайт университета."
         ),
+        "video_caption": "🎬 Видеоинструкция по использованию бота.\nЕсли есть вопросы — /support",
+        "video_missing": "🎬 Видеоинструкция пока не загружена. Если есть вопросы — /support",
         "returned_keep": "🗓 Оплаченный срок сохранён: <b>{value}</b>",
         "returned_expired": "⌛ Срок доступа истёк — после подтверждения администратором можно запросить продление.",
         "returned_ok": (
@@ -469,7 +474,8 @@ EXTRA_TEXTS = {
             "/connect — вход/выход\n"
             "/support — связь с администратором (текст и фото)\n"
             "/disconnect — удалить мои данные\n"
-            "/oferta — условия использования (публичная оферта)\n\n"
+            "/oferta — условия использования (публичная оферта)\n"
+            "/video — видеоинструкция по использованию бота\n\n"
             "Пароль хранится в зашифрованном виде и используется только для получения расписания.\n\n"
             "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету.</i>"
         ),
