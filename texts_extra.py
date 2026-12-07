@@ -227,7 +227,7 @@ EXTRA_TEXTS = {
             "1️⃣ <b>uz.do-kazankiu.ru</b> — portal jadvali\n"
             "2️⃣ <b>do-kazankiu.ru</b> — guruhingizning Google kalendari\n"
             "Ikkala saytga ham ulansangiz, darslar bitta jadvalda ko‘rsatiladi.\n\n"
-            "ℹ️ <b>Botdan foydalanish bo‘yicha qo‘llanma:</b> /video ni bosing!\n\n"
+            "ℹ️ <b>Botdan foydalanish bo‘yicha VIDEO qo‘llanmani ko‘rish uchun :</b> /video ni bosing!\n\n"
             "<b>Buyruqlar</b>\n"
             "/now — hozir davom etayotgan darslar\n"
             "/today — bugungi darslar\n"
