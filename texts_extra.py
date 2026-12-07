@@ -203,6 +203,19 @@ EXTRA_TEXTS = {
             "Login va parolingizni botdan o‘chirish: /disconnect"
         ),
         "renew_btn": "📨 Uzaytirishni so‘rash",
+        "returned_user": (
+            "👋 Qaytganingizdan xursandmiz!\n\n"
+            "Xavfsizlik uchun login-parolingiz va jadvalingiz botdan o‘chirilgan edi.\n"
+            "{access}\n\n"
+            "⏳ Admin tasdiqlagach, universitet saytiga qayta kirasiz."
+        ),
+        "returned_keep": "🗓 To‘langan muddatingiz saqlangan: <b>{value}</b>",
+        "returned_expired": "⌛ Foydalanish muddatingiz tugagan — admin tasdiqlagach, uzaytirishni so‘rashingiz mumkin.",
+        "returned_ok": (
+            "✅ Admin tasdiqladi — botdan yana foydalanishingiz mumkin.\n\n"
+            "🗓 Foydalanish muddati: <b>{value}</b>\n\n"
+            "Jadvalni ko‘rish uchun «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet saytiga qayta kiring."
+        ),
         "renew_sent": "✅ So‘rovingiz adminga yuborildi. Javobni kuting.",
         "renew_wait": "⏳ So‘rovingiz allaqachon yuborilgan. Admin javobini kuting.",
         "help_text": (
@@ -425,6 +438,19 @@ EXTRA_TEXTS = {
             "Удалить ваш логин и пароль из бота: /disconnect"
         ),
         "renew_btn": "📨 Запросить продление",
+        "returned_user": (
+            "👋 Рады, что вы вернулись!\n\n"
+            "В целях безопасности ваш логин, пароль и расписание были удалены из бота.\n"
+            "{access}\n\n"
+            "⏳ После подтверждения администратором вы снова войдёте на сайт университета."
+        ),
+        "returned_keep": "🗓 Оплаченный срок сохранён: <b>{value}</b>",
+        "returned_expired": "⌛ Срок доступа истёк — после подтверждения администратором можно запросить продление.",
+        "returned_ok": (
+            "✅ Администратор подтвердил — вы снова можете пользоваться ботом.\n\n"
+            "🗓 Срок доступа: <b>{value}</b>\n\n"
+            "Чтобы видеть расписание, снова войдите на сайт университета кнопкой «🔐 Вход/выход»."
+        ),
         "renew_sent": "✅ Запрос отправлен администратору. Ожидайте ответа.",
         "renew_wait": "⏳ Запрос уже отправлен. Ожидайте ответа администратора.",
         "help_text": (

@@ -103,6 +103,12 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (oldin ko'rib, tasdiqlab).
   Foydalanuvchi kartochkasi: holat, muddat, ulangan saytlar, til; tugmalar — muddat berish/uzaytirish, bloklash /
   blokdan chiqarish, rad etish (kutayotganlar uchun), 💬 xabar yozish.
+- 📵 Botni bloklagan / 🗑 Telegram akkaunti o'chirilgan foydalanuvchi (`reach.py`): bloklashi bilan (yoki eslatma,
+  hammaga xabar, muddat xabari yetmay qolganda) holati `left` bo'ladi, login-paroli, jadvali va eslatma tarixi DARHOL
+  o'chiriladi, adminga bitta xabar keladi. To'langan muddat saqlanadi. Qaytsa (blokdan chiqarsa yoki yozsa) — holati
+  `pending`, adminga «🔄 Qaytgan foydalanuvchi» va «✅ Qaytarish (muddat saqlanadi)» tugmasi; tasdiqlangach saytga qayta
+  kiradi. Bu orada muddati tugagan bo'lsa — uzaytirish so'raladi. Bepul sinov qayta berilmaydi. Statistika va
+  ro'yxatlarda alohida ko'rinadi. Ustunlar (`users.left_at`, `users.left_reason`) bot ishga tushganda o'zi qo'shiladi.
 - Admin: `/stats`, `/users` (muddati bilan), `/block ID`, `/extend ID` yoki `/unblock ID` (yangi muddat tanlash), `/broadcast matn`
 - 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / umrbod** ga tasdiqlaydi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da

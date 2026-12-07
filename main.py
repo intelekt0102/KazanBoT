@@ -51,6 +51,7 @@ from aiogram.filters import CommandStart, Command, StateFilter
 from aiogram.types import (
     Message,
     CallbackQuery,
+    ChatMemberUpdated,
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
     KeyboardButton,
@@ -62,6 +63,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 import database
+import reach
 
 
 # ==========================================
@@ -142,6 +144,13 @@ def describe_update(update):
     if callback is not None and getattr(callback, "from_user", None):
         return callback.from_user.id, ("c", callback.data), callback.id
 
+    # Botni bloklash / blokdan chiqarish (shaxsiy chat): o'sha foydalanuvchi navbatida ishlanadi
+    member = getattr(update, "my_chat_member", None)
+    chat = getattr(member, "chat", None)
+
+    if chat is not None and getattr(chat, "type", None) == "private":
+        return chat.id, None, None
+
     return None, None, None
 
 
@@ -174,6 +183,10 @@ class SerialDispatcher(Dispatcher):
             await ack_callback(bot, callback_id)
 
         async def guarded():
+            # Bloklab/o'chirib ketgan foydalanuvchi qaytdi: xabari oddiy handlerga bormaydi
+            if await handle_returning_user(update, user_id):
+                return None
+
             try:
                 return await asyncio.wait_for(
                     parent_feed(bot, update, **kwargs), HANDLER_TIMEOUT
@@ -799,6 +812,11 @@ async def notify_admin_new_user(telegram_id):
     if not user:
         return
 
+    if user.get("left_reason") and user.get("status") == "pending":
+        await notify_admin_returned_user(user)
+        _admin_notified[telegram_id] = now
+        return
+
     lines = [
         "🆕 <b>Yangi foydalanuvchi!</b>\n",
         f"👤 Ismi: {escape(str(user.get('full_name') or '-'))}",
@@ -822,6 +840,118 @@ async def notify_admin_new_user(telegram_id):
         _admin_notified[telegram_id] = now
     except Exception:
         logger.exception("Adminga yangi foydalanuvchi xabari yuborilmadi")
+
+
+async def notify_admin_returned_user(user):
+    """Adminga: botni bloklab ketgan (yoki o'chirilgan) foydalanuvchi qaytdi — muddatini saqlab qaytarish tugmasi bilan."""
+
+    telegram_id = user["telegram_id"]
+    reason = user.get("left_reason")
+    left_at = user.get("left_at")
+    period = user.get("access_period")
+
+    lines = [
+        "🔄 <b>Qaytgan foydalanuvchi</b>\n",
+        f"👤 Ismi: {escape(str(user.get('full_name') or '-'))}",
+        f"🆔 Telegram ID: <code>{telegram_id}</code>",
+        f"🔗 Username: @{escape(str(user.get('username') or 'mavjud emas'))}",
+        f"{reach.REASON_ICONS.get(reason, '🚫')} Avval: {reach.REASON_NAMES.get(reason, reason)}"
+        + (f" ({left_at.astimezone(TZ):%d.%m.%Y %H:%M})" if left_at else ""),
+        "Login-parol va jadvali o'chirilgan — tasdiqlasangiz, saytga qayta kiradi.",
+    ]
+
+    rows = []
+
+    if period:
+        if access.is_expired(user):
+            lines.append(
+                f"\n⌛ Muddati tugagan ({access.describe(period, user.get('access_until'))}). "
+                "«Qaytarish» — uzaytirish so'rash imkoni bilan qaytaradi."
+            )
+        else:
+            lines.append(f"\n🗓 To'langan muddat: <b>{access.describe(period, user.get('access_until'))}</b>")
+
+        rows.append([InlineKeyboardButton(
+            text="✅ Qaytarish (muddat saqlanadi)", callback_data=f"restore:{telegram_id}"
+        )])
+        lines.append("Yoki yangi muddat tanlang. Bepul sinov muddati qayta berilmaydi.")
+    else:
+        lines.append("\nAvval obunasi bo'lmagan: muddat tanlang yoki rad eting.")
+
+    rows.extend(approval_keyboard(telegram_id).inline_keyboard)
+
+    try:
+        await bot.send_message(OWNER_ID, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    except Exception:
+        logger.exception("Adminga qaytgan foydalanuvchi xabari yuborilmadi")
+
+
+async def handle_returning_user(update, user_id):
+    """
+    Bloklab/o'chirib ketgan («left») foydalanuvchidan xabar yoki blokdan chiqarish keldi:
+    holati «pending» bo'ladi, unga tushuntirish, adminga tasdiqlash so'rovi yuboriladi.
+    Qaytaradi: True — yangilanish shu yerda ishlandi (oddiy handlerga berilmaydi).
+    """
+
+    if user_id == OWNER_ID:
+        return False
+
+    member = getattr(update, "my_chat_member", None)
+
+    if member is not None and getattr(getattr(member, "new_chat_member", None), "status", None) in ("kicked", "left"):
+        return False   # bloklash — chat_member_handler ishlaydi
+
+    try:
+        row = await database.mark_user_returned(user_id)
+    except Exception:
+        logger.exception("Qaytgan foydalanuvchini tekshirib bo'lmadi: %s", user_id)
+        return False
+
+    if not row:
+        return False
+
+    logger.info("Foydalanuvchi %s qaytdi (avval: %s)", user_id, row["left_reason"])
+
+    if not row["access_period"]:
+        # Avval obunasi bo'lmagan: oddiy yangi foydalanuvchi kabi (/start, shartlar, so'rov)
+        return False
+
+    lang = row["language"] if row["language"] in LANGUAGES else "uz"
+    texts = LANGUAGES[lang]
+
+    if access.is_expired(row):
+        line = texts["returned_expired"]
+    else:
+        line = texts["returned_keep"].format(value=access.describe(row["access_period"], row["access_until"], lang))
+
+    try:
+        await bot.send_message(user_id, texts["returned_user"].format(access=line), reply_markup=ReplyKeyboardRemove())
+    except TelegramForbiddenError as error:
+        await reach.handle_unreachable(bot, user_id, error)
+        return True
+    except Exception:
+        logger.exception("Qaytgan foydalanuvchiga xabar yuborilmadi: %s", user_id)
+
+    _admin_notified.pop(user_id, None)
+    await notify_admin_new_user(user_id)
+
+    callback = getattr(update, "callback_query", None)
+
+    if callback is not None:
+        await ack_callback(bot, callback.id)
+
+    return True
+
+
+@dp.my_chat_member()
+async def chat_member_handler(event: ChatMemberUpdated):
+    """Foydalanuvchi botni bloklasa — darhol belgilanadi, login-paroli va jadvali o'chiriladi."""
+
+    if getattr(event.chat, "type", None) != "private":
+        return
+
+    if event.new_chat_member.status == "kicked":
+        await reach.handle_unreachable(bot, event.chat.id, "bot was blocked by the user")
 
 
 async def accept_terms_flow(user_id, reply):
@@ -1025,8 +1155,75 @@ async def grant_access_handler(callback: CallbackQuery):
                 disable_web_page_preview=True,
             )
 
+    except TelegramForbiddenError as error:
+        await reach.handle_unreachable(bot, telegram_id, error)
+        await callback.message.answer("⚠️ Foydalanuvchiga xabar yetmadi — u botni bloklagan yoki akkaunti o'chirilgan.")
     except Exception:
         logger.exception("Tasdiqlangan foydalanuvchiga xabar yuborilmadi")
+
+
+@dp.callback_query(F.data.startswith("restore:"))
+async def restore_user_handler(callback: CallbackQuery):
+    """Admin: qaytgan foydalanuvchini to'langan muddatini saqlab qaytaradi."""
+
+    if callback.from_user.id != OWNER_ID:
+        await safe_answer(callback, "Bu amal faqat administrator uchun!", show_alert=True)
+        return
+
+    raw = callback.data.split(":", 1)[1]
+
+    if not raw.lstrip("-").isdigit():
+        await safe_answer(callback)
+        return
+
+    telegram_id = int(raw)
+    row = await database.restore_returned_user(telegram_id)
+
+    if not row:
+        await safe_answer(callback, "Bu foydalanuvchi allaqachon ko'rib chiqilgan.", show_alert=True)
+        return
+
+    await safe_answer(callback, "Saqlandi.")
+
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    user = await database.get_user(telegram_id)
+    name = escape(str((user.get("full_name") if user else None) or telegram_id))
+    lang = (user.get("language") if user else None) or "uz"
+    lang = lang if lang in LANGUAGES else "uz"
+    expired = row["status"] == "expired"
+
+    if expired:
+        await callback.message.answer(
+            f"⌛ <b>{name}</b> (<code>{telegram_id}</code>) qaytarildi, lekin muddati tugagan. "
+            "Uzaytirish uchun muddat tanlang:",
+            reply_markup=approval_keyboard(telegram_id, with_reject=False)
+        )
+    else:
+        await callback.message.answer(
+            f"✅ <b>{name}</b> (<code>{telegram_id}</code>) qaytarildi: "
+            f"{access.describe(row['access_period'], row['access_until'], 'uz')}"
+        )
+
+    try:
+        if expired:
+            await bot.send_message(telegram_id, LANGUAGES[lang]["expired"], reply_markup=renew_keyboard(lang))
+        else:
+            await bot.send_message(
+                telegram_id,
+                LANGUAGES[lang]["returned_ok"].format(
+                    value=access.describe(row["access_period"], row["access_until"], lang)
+                )
+            )
+            await send_main_menu_for_user(telegram_id, lang)
+    except TelegramForbiddenError as error:
+        await reach.handle_unreachable(bot, telegram_id, error)
+        await callback.message.answer("⚠️ Foydalanuvchiga xabar yetmadi — u botni yana bloklagan yoki akkaunti o'chirilgan.")
+    except Exception:
+        logger.exception("Qaytarilgan foydalanuvchiga xabar yuborilmadi")
 
 
 # Muddatni uzaytirish so'rovlari: foydalanuvchi -> oxirgi so'rov vaqti (tugmani qayta-qayta bosmasin)
@@ -2394,7 +2591,9 @@ async def stats_command(message: Message):
         f"⏳ Kutilmoqda: {by_status.get('pending', 0)}\n"
         f"❌ Rad etilganlar: {by_status.get('rejected', 0)}\n"
         f"🚫 Bloklanganlar: {by_status.get('blocked', 0)}\n"
-        f"⌛ Muddati tugaganlar: {by_status.get('expired', 0)}\n\n"
+        f"⌛ Muddati tugaganlar: {by_status.get('expired', 0)}\n"
+        f"📵 Botni bloklaganlar: {(stats.get('left') or {}).get('blocked', 0)}\n"
+        f"🗑 Akkaunti o'chirilganlar: {(stats.get('left') or {}).get('deleted', 0)}\n\n"
         f"🔐 {UNI1_LABEL} ga ulanganlar: {stats['connected']}\n"
         f"🔐 {UNI2_LABEL} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
         f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
@@ -2403,11 +2602,6 @@ async def stats_command(message: Message):
 
 @dp.message(Command("users"), F.from_user.id == OWNER_ID)
 async def users_command(message: Message):
-    icons = {
-        "approved": "✅", "pending": "⏳",
-        "rejected": "❌", "blocked": "🚫", "expired": "⌛"
-    }
-
     rows = await database.list_users(30)
 
     if not rows:
@@ -2424,7 +2618,7 @@ async def users_command(message: Message):
         return f" · {access.format_until(row['access_until'])} gacha"
 
     lines = [
-        f"{icons.get(row['status'], '•')} {escape(row['full_name'] or '-')} "
+        f"{admin_panel.status_icon(row)} {escape(row['full_name'] or '-')} "
         f"— <code>{row['telegram_id']}</code>{term(row)}"
         for row in rows
     ]
@@ -2496,17 +2690,45 @@ async def unblock_command(message: Message):
 
 async def _run_broadcast(ids, text, report_to):
     sent = failed = 0
+    left = {database.LEFT_BLOCKED: [], database.LEFT_DELETED: []}
 
     for telegram_id in ids:
         try:
             await bot.send_message(telegram_id, escape(text))
             sent += 1
+        except TelegramForbiddenError as error:
+            # Botni bloklagan / akkaunti o'chirilgan — belgilanadi va ma'lumotlari o'chiriladi
+            reason = await reach.handle_unreachable(bot, telegram_id, error)
+            left.setdefault(reason, []).append(telegram_id)
         except Exception:
             failed += 1
 
         await asyncio.sleep(0.05)  # Telegram chegarasidan oshmaslik uchun
 
-    await report_to.answer(f"📣 Yuborildi: {sent}\nYuborilmadi: {failed}")
+    lines = [f"📣 Yuborildi: {sent}"]
+
+    for reason, who in left.items():
+        if who:
+            names = await _short_names(who)
+            lines.append(f"{reach.REASON_ICONS[reason]} {reach.REASON_NAMES[reason].capitalize()}: {len(who)} — {names}")
+
+    lines.append(f"Boshqa sabab bilan yuborilmadi: {failed}")
+
+    await report_to.answer("\n".join(lines))
+
+
+async def _short_names(telegram_ids, limit=15):
+    """Hisobot uchun: «Ali, Vali (+3)»."""
+
+    names = []
+
+    for telegram_id in telegram_ids[:limit]:
+        user = await database.get_user(telegram_id)
+        names.append(escape(str((user and (user["full_name"] or user["username"])) or telegram_id)))
+
+    more = len(telegram_ids) - limit
+
+    return ", ".join(names) + (f" (+{more})" if more > 0 else "")
 
 
 @dp.message(Command("broadcast"), F.from_user.id == OWNER_ID)
@@ -2710,7 +2932,8 @@ async def send_to_user(message: Message, target_id: int) -> bool:
         sent = await support.deliver(
             bot, message, target_id, header=header, reply_markup=user_reply_keyboard(user_lang)
         )
-    except TelegramForbiddenError:
+    except TelegramForbiddenError as error:
+        await reach.handle_unreachable(bot, target_id, error)
         await message.answer(admin_texts["support_admin_blocked"])
         return False
     except Exception:
@@ -3056,6 +3279,8 @@ async def check_access_expiry():
                 row["telegram_id"],
                 LANGUAGES[lang]["access_warning"].format(date=access.format_until(row["access_until"], lang))
             )
+        except TelegramForbiddenError as error:
+            await reach.handle_unreachable(bot, row["telegram_id"], error)
         except Exception:
             logger.warning("Muddat ogohlantirishi yuborilmadi: %s", row["telegram_id"])
 
@@ -3068,6 +3293,12 @@ async def check_access_expiry():
             await bot.send_message(
                 row["telegram_id"], LANGUAGES[lang]["expired"], reply_markup=renew_keyboard(lang)
             )
+        except TelegramForbiddenError as error:
+            # Botni bloklagan / akkaunti o'chirilgan: adminga «uzaytirish» tugmalari yuborilmaydi —
+            # o'rniga reach «📵 Botni bloklagan» xabarini beradi
+            await reach.handle_unreachable(bot, row["telegram_id"], error)
+            await asyncio.sleep(0.05)
+            continue
         except Exception:
             logger.warning("Muddat tugagani haqida xabar yuborilmadi: %s", row["telegram_id"])
 

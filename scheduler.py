@@ -11,6 +11,7 @@ from aiogram.exceptions import (
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 import database
+import reach
 from portal import PortalAuthenticationError, get_schedule_url
 from schedule import (
     TZ,
@@ -744,15 +745,10 @@ async def tick(bot):
             try:
                 await process_user(bot, target, now)
 
-            except TelegramForbiddenError:
-                # Foydalanuvchi botni bloklagan — barcha xabarlarni o'chiramiz
-                # («DARS BOSHLANDI» ham: aks holda bot uning uchun saytga kirib turaveradi)
-                await database.update_user_settings(
-                    target["telegram_id"],
-                    reminders_enabled=False,
-                    morning_digest=False,
-                    start_alerts=False,
-                )
+            except TelegramForbiddenError as error:
+                # Botni bloklagan yoki Telegram akkaunti o'chirilgan: login-parol va jadval darhol
+                # o'chiriladi, holati 'left' (xabarlar ham, saytga kirish ham to'xtaydi), adminga xabar
+                await reach.handle_unreachable(bot, target["telegram_id"], error)
 
             except Exception:
                 logger.exception(

@@ -21,13 +21,48 @@ PANEL_LABEL = "🛠 Admin panel"
 PAGE_SIZE = 10
 
 STATUS_ICONS = {
-    "approved": "✅", "pending": "⏳", "rejected": "❌", "blocked": "🚫", "expired": "⌛",
+    "approved": "✅", "pending": "⏳", "rejected": "❌", "blocked": "🚫", "expired": "⌛", "left": "📵",
 }
 
 STATUS_NAMES = {
     "approved": "faol", "pending": "tasdiq kutmoqda", "rejected": "rad etilgan",
-    "blocked": "bloklangan", "expired": "muddati tugagan",
+    "blocked": "bloklangan", "expired": "muddati tugagan", "left": "botni tark etgan",
 }
+
+# «left» holatidagilar: sababga qarab (database.LEFT_BLOCKED / LEFT_DELETED)
+LEFT_ICONS = {"blocked": "📵", "deleted": "🗑"}
+LEFT_NAMES = {"blocked": "botni bloklagan", "deleted": "Telegram akkaunti o'chirilgan"}
+
+
+def _field(row, key):
+    try:
+        return row[key]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def status_icon(row, status=None):
+    status = status or row["status"]
+
+    if status == "left":
+        return LEFT_ICONS.get(_field(row, "left_reason"), STATUS_ICONS["left"])
+
+    if status == "pending" and _field(row, "left_reason"):
+        return "🔄"   # qaytgan, tasdiq kutmoqda
+
+    return STATUS_ICONS.get(status, "•")
+
+
+def status_name(row, status=None):
+    status = status or row["status"]
+
+    if status == "left":
+        return LEFT_NAMES.get(_field(row, "left_reason"), STATUS_NAMES["left"])
+
+    if status == "pending" and _field(row, "left_reason"):
+        return "qaytdi, tasdiq kutmoqda"
+
+    return STATUS_NAMES.get(status, status)
 
 LIST_TITLES = {
     "all": "👥 <b>Foydalanuvchilar</b>",
@@ -64,6 +99,7 @@ def back_keyboard(data="adm:menu"):
 
 def stats_text(stats, uni1_label, uni2_label):
     by_status = stats["by_status"]
+    left = stats.get("left") or {}
 
     return (
         "📊 <b>Statistika</b>\n\n"
@@ -72,7 +108,9 @@ def stats_text(stats, uni1_label, uni2_label):
         f"⏳ Tasdiq kutmoqda: {by_status.get('pending', 0)}\n"
         f"⌛ Muddati tugagan: {by_status.get('expired', 0)}\n"
         f"🚫 Bloklangan: {by_status.get('blocked', 0)}\n"
-        f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n\n"
+        f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n"
+        f"📵 Botni bloklagan: {left.get('blocked', 0)}\n"
+        f"🗑 Akkaunti o'chirilgan: {left.get('deleted', 0)}\n\n"
         f"🔐 {escape(uni1_label)} ga ulanganlar: {stats['connected']}\n"
         f"🔐 {escape(uni2_label)} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
         f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
@@ -82,7 +120,9 @@ def stats_text(stats, uni1_label, uni2_label):
 def short_term(row):
     """Ro'yxat uchun qisqa muddat: «♾», «04.01.2027», bo'sh."""
 
-    if row["status"] not in ("approved", "expired"):
+    shown = row["status"] in ("approved", "expired") or (row["status"] == "left" and _field(row, "access_period"))
+
+    if not shown:
         return ""
 
     until = row["access_until"]
@@ -100,7 +140,7 @@ def user_button_text(row):
         name = name[:27] + "…"
 
     term = short_term(row)
-    icon = STATUS_ICONS.get(row["status"], "•")
+    icon = status_icon(row)
 
     return f"{icon} {name}" + (f" · {term}" if term else "")
 
@@ -158,7 +198,7 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
     if status == "approved" and access.is_expired(user):
         status = "expired"
 
-    if status in ("approved", "expired"):
+    if status in ("approved", "expired") or (status in ("left", "pending") and _field(user, "access_period")):
         term = access.describe(user["access_period"] or "life", user["access_until"], "uz")
     else:
         term = "—"
@@ -169,7 +209,7 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
     lines = [
         f"👤 <b>{escape(str(user['full_name'] or '-'))}</b>",
         f"🆔 <code>{telegram_id}</code>" + (f" · @{escape(str(username))}" if username else ""),
-        f"{STATUS_ICONS.get(status, '•')} Holat: {STATUS_NAMES.get(status, status)}",
+        f"{status_icon(user, status)} Holat: {status_name(user, status)}",
         f"🗓 Muddat: {term}",
         f"🔐 Saytlar: {escape(', '.join(sites)) if sites else 'ulanmagan'}",
         f"🌐 Til: {user['language']}",
@@ -178,7 +218,24 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
     if created:
         lines.append(f"📅 Ro'yxatdan o'tgan: {created.astimezone(access.TZ):%d.%m.%Y}")
 
+    left_at = _field(user, "left_at")
+
+    if left_at and _field(user, "left_reason"):
+        lines.append(
+            f"{LEFT_ICONS.get(user['left_reason'], '📵')} Tark etgan: {left_at.astimezone(access.TZ):%d.%m.%Y %H:%M} "
+            "(login-parol va jadval o'chirilgan)"
+        )
+
     keyboard = []
+
+    if status == "left":
+        lines.append("\nQaytsa — tasdiqlashingiz so'raladi; to'langan muddat saqlangan.")
+        keyboard.append([_btn("🚫 Bloklash (qaytsa ham kira olmaydi)", f"adm:block:{telegram_id}")])
+        keyboard.append([_btn("⬅️ Orqaga", "adm:menu")])
+        return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+    if status == "pending" and _field(user, "left_reason") and _field(user, "access_period"):
+        keyboard.append([_btn("✅ Qaytarish (muddat saqlanadi)", f"restore:{telegram_id}")])
 
     if status == "pending":
         keyboard.append([_btn("✅ Tasdiqlash (muddat tanlash)", f"adm:term:{telegram_id}")])

@@ -118,6 +118,14 @@ async def connect_db():
                 ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ
         """)
 
+        # Bot yetib bora olmagan foydalanuvchi (botni bloklagan yoki Telegram akkaunti o'chirilgan):
+        # qachon va nima sababdan. left_reason qaytgan foydalanuvchi admin tasdiqlaguncha saqlanadi.
+        await conn.execute("""
+            ALTER TABLE users
+                ADD COLUMN IF NOT EXISTS left_at TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS left_reason TEXT
+        """)
+
         # Admin bilan suhbat: qaysi chatdagi qaysi xabar qaysi suhbatdoshga tegishli
         # (Telegram'da xabarga «Javob berish» qilinganda kimga yuborishni bilish uchun)
         await conn.execute("""
@@ -215,7 +223,10 @@ async def accept_terms(telegram_id):
 
 
 async def grant_access(telegram_id, until, period):
-    """Admin tasdiqladi yoki muddatni uzaytirdi: until=None — umrbod."""
+    """
+    Admin tasdiqladi yoki muddatni uzaytirdi: until=None — umrbod.
+    Qaytgan foydalanuvchi (left_reason bor) bo'lsa — eslatma sozlamalari standart holatga qaytadi.
+    """
 
     async with pool.acquire() as conn:
         await conn.execute("""
@@ -224,9 +235,98 @@ async def grant_access(telegram_id, until, period):
                 access_until = $2,
                 access_period = $3,
                 expiry_warned = FALSE,
+                reminders_enabled = CASE WHEN left_reason IS NOT NULL THEN TRUE ELSE reminders_enabled END,
+                remind_minutes = CASE WHEN left_reason IS NOT NULL THEN 10 ELSE remind_minutes END,
+                morning_digest = CASE WHEN left_reason IS NOT NULL THEN FALSE ELSE morning_digest END,
+                start_alerts = CASE WHEN left_reason IS NOT NULL THEN TRUE ELSE start_alerts END,
+                left_at = NULL,
+                left_reason = NULL,
                 updated_at = NOW()
             WHERE telegram_id = $1
         """, telegram_id, until, period)
+
+
+# ---------- Bot yetib bora olmagan / qaytgan foydalanuvchi ----------
+
+LEFT_BLOCKED = "blocked"    # foydalanuvchi botni bloklagan
+LEFT_DELETED = "deleted"    # Telegram akkaunti o'chirilgan
+
+
+async def mark_user_left(telegram_id, reason):
+    """
+    Botni bloklagan yoki akkaunti o'chirilgan foydalanuvchi: login-parol, jadval va eslatma tarixi
+    DARHOL o'chiriladi; holati 'left' (admin bloklagan / rad etilgan bo'lsa — o'zgarmaydi).
+    Obuna muddati va «avval foydalangan» belgisi (access_period) saqlanadi.
+    Qaytaradi: foydalanuvchi qatori — birinchi marta belgilanganda (admin xabari uchun), aks holda None.
+    """
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow("""
+                UPDATE users
+                SET status = CASE WHEN status IN ('approved', 'expired', 'pending')
+                                  THEN 'left' ELSE status END,
+                    left_at = NOW(),
+                    left_reason = $2,
+                    portal_first_name = NULL,
+                    updated_at = NOW()
+                WHERE telegram_id = $1
+                  AND left_at IS NULL
+                RETURNING telegram_id, full_name, username, status, access_until, access_period
+            """, telegram_id, reason)
+
+            for table in (
+                "student_credentials", "student_schedules",
+                "moodle_accounts", "moodle_schedules", "sent_notifications",
+            ):
+                await conn.execute(f"DELETE FROM {table} WHERE telegram_id = $1", telegram_id)
+
+    return row
+
+
+async def mark_user_returned(telegram_id):
+    """
+    Botga qaytgan foydalanuvchi ('left' -> 'pending'): admin tasdig'ini kutadi. left_reason va left_at
+    admin qaror qilguncha saqlanadi (adminga «qaytgan» deb ko'rsatish uchun).
+    Qaytaradi: qator — 'left' holatidan qaytganda, aks holda None.
+    """
+
+    async with pool.acquire() as conn:
+        return await conn.fetchrow("""
+            UPDATE users
+            SET status = 'pending', updated_at = NOW()
+            WHERE telegram_id = $1 AND status = 'left'
+            RETURNING telegram_id, full_name, username, language, access_until, access_period,
+                      left_at, left_reason, terms_accepted_at
+        """, telegram_id)
+
+
+async def restore_returned_user(telegram_id):
+    """
+    Admin qaytgan foydalanuvchini tasdiqladi — obuna muddati O'ZGARMAYDI. Muddat bu orada tugagan bo'lsa
+    holat 'expired' (uzaytirish so'raladi). Eslatma sozlamalari standart holatga qaytadi.
+    Qaytaradi: (status, access_until, access_period) yoki None (qaytgan foydalanuvchi emas).
+    """
+
+    async with pool.acquire() as conn:
+        return await conn.fetchrow("""
+            UPDATE users
+            SET status = CASE WHEN access_until IS NOT NULL AND access_until <= NOW()
+                              THEN 'expired' ELSE 'approved' END,
+                expiry_warned = FALSE,
+                reminders_enabled = TRUE,
+                remind_minutes = 10,
+                morning_digest = FALSE,
+                start_alerts = TRUE,
+                left_at = NULL,
+                left_reason = NULL,
+                updated_at = NOW()
+            WHERE telegram_id = $1
+              AND status = 'pending'
+              AND left_reason IS NOT NULL
+              AND access_period IS NOT NULL
+            RETURNING status, access_until, access_period
+        """, telegram_id)
 
 
 async def expire_due_users():
@@ -261,7 +361,7 @@ async def users_to_warn(before_seconds):
 
 async def update_user_status(telegram_id, status):
     allowed_statuses = {
-        "pending", "approved", "rejected", "blocked", "expired"
+        "pending", "approved", "rejected", "blocked", "expired", "left"
     }
 
     if status not in allowed_statuses:
@@ -741,7 +841,12 @@ async def get_stats():
               )
         """)
 
+        left_by_reason = await conn.fetch(
+            "SELECT left_reason, COUNT(*) AS n FROM users WHERE status = 'left' GROUP BY left_reason"
+        )
+
     return {
+        "left": {row["left_reason"]: row["n"] for row in left_by_reason},
         "by_status": {row["status"]: row["n"] for row in by_status},
         "connected": connected,
         "connected_moodle": connected_moodle,
@@ -752,7 +857,7 @@ async def get_stats():
 async def list_users(limit=30):
     async with pool.acquire() as conn:
         return await conn.fetch("""
-            SELECT telegram_id, full_name, username, status, access_until, access_period
+            SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason
             FROM users
             ORDER BY created_at DESC
             LIMIT $1
@@ -782,7 +887,7 @@ async def list_users_page(kind="all", offset=0, limit=10):
     async with pool.acquire() as conn:
         total = await conn.fetchval(f"SELECT COUNT(*) FROM users WHERE {where}")
         rows = await conn.fetch(f"""
-            SELECT telegram_id, full_name, username, status, access_until, access_period
+            SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason
             FROM users
             WHERE {where}
             ORDER BY {order}, telegram_id
@@ -803,14 +908,14 @@ async def find_users(query, limit=10):
     async with pool.acquire() as conn:
         if query.lstrip("-").isdigit():
             return await conn.fetch("""
-                SELECT telegram_id, full_name, username, status, access_until, access_period
+                SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason
                 FROM users WHERE telegram_id = $1
             """, int(query))
 
         pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
         return await conn.fetch("""
-            SELECT telegram_id, full_name, username, status, access_until, access_period
+            SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason
             FROM users
             WHERE username ILIKE $1 OR full_name ILIKE $1
             ORDER BY created_at DESC
