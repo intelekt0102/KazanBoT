@@ -90,6 +90,7 @@ def panel_keyboard():
         [_btn("📊 Statistika", "adm:stats"), _btn("👥 Foydalanuvchilar", "adm:list:all:0")],
         [_btn("⏳ Kutayotganlar", "adm:list:pending:0"), _btn("⌛ Muddati tugayotganlar", "adm:list:expiring:0")],
         [_btn("🔍 Foydalanuvchini topish", "adm:find"), _btn("📣 Hammaga xabar", "adm:bc")],
+        [_btn("📵 Bloklaganlarni tekshirish", "adm:reach")],
     ])
 
 

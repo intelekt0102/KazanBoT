@@ -936,6 +936,15 @@ async def get_user_ids(status="approved"):
     return [row["telegram_id"] for row in rows]
 
 
+async def get_reachable_ids():
+    """Bot yetib bora oladi deb hisoblanayotgan barcha foydalanuvchilar (botni tark etganlar belgilanmagan)."""
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT telegram_id FROM users WHERE left_at IS NULL ORDER BY telegram_id")
+
+    return [row["telegram_id"] for row in rows]
+
+
 async def rotate_all_credentials():
     """FERNET_KEY almashtirilganda barcha parollarni yangi kalit bilan qayta shifrlaydi."""
 

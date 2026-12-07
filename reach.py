@@ -62,10 +62,11 @@ def _admin_notice(row, reason):
     )
 
 
-async def handle_unreachable(bot, telegram_id, error):
+async def handle_unreachable(bot, telegram_id, error, notify=True):
     """
     Foydalanuvchiga xabar yetmadi (Forbidden): belgilaydi, ma'lumotlarini o'chiradi va (birinchi marta)
-    adminga xabar beradi. Qaytaradi: sabab (database.LEFT_BLOCKED / LEFT_DELETED).
+    adminga xabar beradi (notify=False — ommaviy tekshiruvda, umumiy hisobot beriladi).
+    Qaytaradi: sabab (database.LEFT_BLOCKED / LEFT_DELETED) — faqat SHU safar belgilangan bo'lsa ham, avval ham.
     """
 
     reason = reason_from_error(error)
@@ -84,7 +85,7 @@ async def handle_unreachable(bot, telegram_id, error):
 
     logger.info("Foydalanuvchi %s: %s — ma'lumotlari o'chirildi", telegram_id, reason)
 
-    if OWNER_ID:
+    if OWNER_ID and notify:
         notice = _admin_notice(row, reason)
 
         try:

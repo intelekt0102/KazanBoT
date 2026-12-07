@@ -1836,7 +1836,7 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
 # YANGI IMKONIYATLAR: KEYINGI DARS, SOZLAMALAR, BUYRUQLAR, ADMIN
 # ==========================================
 
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 
 REMIND_OPTIONS = (5, 10, 15, 30)
 
@@ -2717,6 +2717,78 @@ async def _run_broadcast(ids, text, report_to):
     await report_to.answer("\n".join(lines))
 
 
+_reach_check_running = False
+
+
+async def _run_reach_check(report_to):
+    """
+    Botni avvalroq bloklagan / akkaunti o'chirilganlarni topish: har bir foydalanuvchiga «yozmoqda…» holati
+    yuboriladi (xabar EMAS — chatda hech narsa qolmaydi). Telegram «Forbidden» qaytarsa — belgilanadi,
+    login-paroli va jadvali o'chiriladi. Oxirida adminga bitta umumiy hisobot.
+    """
+
+    global _reach_check_running
+
+    if _reach_check_running:
+        await report_to.answer("⏳ Tekshiruv allaqachon ketmoqda. Tugagach hisobot beraman.")
+        return
+
+    _reach_check_running = True
+
+    try:
+        ids = [i for i in await database.get_reachable_ids() if i != OWNER_ID]
+        await report_to.answer(f"🔎 {len(ids)} ta foydalanuvchi tekshirilmoqda… (taxminan {len(ids) // 10 + 1} soniya)")
+
+        ok = failed = 0
+        left = {database.LEFT_BLOCKED: [], database.LEFT_DELETED: []}
+
+        for telegram_id in ids:
+            for attempt in range(2):
+                try:
+                    await bot.send_chat_action(telegram_id, "typing")
+                    ok += 1
+                except TelegramRetryAfter as error:
+                    if attempt == 0:
+                        await asyncio.sleep(getattr(error, "retry_after", 1) + 1)
+                        continue
+                    failed += 1
+                except TelegramForbiddenError as error:
+                    reason = await reach.handle_unreachable(bot, telegram_id, error, notify=False)
+                    left.setdefault(reason, []).append(telegram_id)
+                except Exception:
+                    failed += 1
+                break
+
+            await asyncio.sleep(0.05)
+
+        lines = [f"🔎 <b>Tekshiruv tugadi</b>\n\n✅ Bot yetib boradi: {ok}"]
+
+        for reason, who in left.items():
+            lines.append(
+                f"{reach.REASON_ICONS[reason]} {reach.REASON_NAMES[reason].capitalize()}: {len(who)}"
+                + (f" — {await _short_names(who)}" if who else "")
+            )
+
+        if failed:
+            lines.append(f"❔ Tekshirib bo'lmadi: {failed}")
+
+        if any(left.values()):
+            lines.append("\nUlarning login-paroli va jadvali o'chirildi, to'langan muddati saqlandi. "
+                         "Qaytsa — tasdiqlashingiz so'raladi.")
+
+        await report_to.answer("\n".join(lines))
+    except Exception:
+        logger.exception("Bloklaganlarni tekshirishda xato")
+        await report_to.answer("⚠️ Tekshiruv xato bilan to'xtadi. Loglarni ko'ring.")
+    finally:
+        _reach_check_running = False
+
+
+@dp.message(Command("checkusers"), F.from_user.id == OWNER_ID)
+async def check_users_command(message: Message):
+    start_background(_run_reach_check(message))
+
+
 async def _short_names(telegram_ids, limit=15):
     """Hisobot uchun: «Ali, Vali (+3)»."""
 
@@ -3151,6 +3223,9 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
         await edit_or_send(
             callback, f"📣 {len(ids)} ta foydalanuvchiga yuborish boshlandi. Tugagach hisobot beraman."
         )
+
+    elif action == "reach":
+        start_background(_run_reach_check(callback.message))
 
     elif action == "bc_no":
         await state.clear()

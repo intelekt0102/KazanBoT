@@ -108,7 +108,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   o'chiriladi, adminga bitta xabar keladi. To'langan muddat saqlanadi. Qaytsa (blokdan chiqarsa yoki yozsa) — holati
   `pending`, adminga «🔄 Qaytgan foydalanuvchi» va «✅ Qaytarish (muddat saqlanadi)» tugmasi; tasdiqlangach saytga qayta
   kiradi. Bu orada muddati tugagan bo'lsa — uzaytirish so'raladi. Bepul sinov qayta berilmaydi. Statistika va
-  ro'yxatlarda alohida ko'rinadi. Ustunlar (`users.left_at`, `users.left_reason`) bot ishga tushganda o'zi qo'shiladi.
+  ro'yxatlarda alohida ko'rinadi. Avvalroq (bu funksiyadan oldin) bloklaganlarni topish: admin panelda «📵 Bloklaganlarni tekshirish» yoki `/checkusers` — har kimga faqat «yozmoqda…» holati yuboriladi (xabar emas). Ustunlar (`users.left_at`, `users.left_reason`) bot ishga tushganda o'zi qo'shiladi.
 - Admin: `/stats`, `/users` (muddati bilan), `/block ID`, `/extend ID` yoki `/unblock ID` (yangi muddat tanlash), `/broadcast matn`
 - 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / umrbod** ga tasdiqlaydi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da
