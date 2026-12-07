@@ -227,6 +227,7 @@ EXTRA_TEXTS = {
             "1️⃣ <b>uz.do-kazankiu.ru</b> — portal jadvali\n"
             "2️⃣ <b>do-kazankiu.ru</b> — guruhingizning Google kalendari\n"
             "Ikkala saytga ham ulansangiz, darslar bitta jadvalda ko‘rsatiladi.\n\n"
+            "ℹ️ <b>Botdan foydalanish bo‘yicha qo‘llanma:</b> /video ni bosing!\n\n"
             "<b>Buyruqlar</b>\n"
             "/now — hozir davom etayotgan darslar\n"
             "/today — bugungi darslar\n"
@@ -236,10 +237,9 @@ EXTRA_TEXTS = {
             "/connect — tizimga kirish/chiqish\n"
             "/support — admin bilan aloqa (matn va rasm)\n"
             "/disconnect — ma’lumotlarni o‘chirish\n"
-            "/oferta — foydalanish shartlari (ommaviy oferta)\n"
-            "/video — botdan foydalanish bo‘yicha qo‘llanma (video)\n\n"
+            "/oferta — foydalanish shartlari (ommaviy oferta)\n\n"
             "Parolingiz shifrlangan holda saqlanadi va faqat jadvalni olish uchun ishlatiladi.\n\n"
-            "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas.</i>"
+            "<i>Ushbu bot Qozon universiteti talabalari tomonidan ishlab chiqilgan.</i>"
         ),
     },
     "ru": {
@@ -460,24 +460,24 @@ EXTRA_TEXTS = {
         "renew_wait": "⏳ Запрос уже отправлен. Ожидайте ответа администратора.",
         "help_text": (
             "ℹ️ <b>Что умеет бот?</b>\n"
-            "Читает ваше расписание на сайтах двух университетов и присылает напоминание "
-            "перед началом занятия:\n"
+            "Читает ваше расписание с двух сайтов университета и отправляет напоминание "
+            "до начала занятия:\n"
             "1️⃣ <b>uz.do-kazankiu.ru</b> — расписание портала\n"
             "2️⃣ <b>do-kazankiu.ru</b> — Google-календарь вашей группы\n"
-            "Если подключить оба сайта, занятия показываются в одном расписании.\n\n"
+            "Если подключиться к обоим сайтам, занятия будут отображаться в одном расписании.\n\n"
+            "ℹ️ <b>Руководство по использованию бота:</b> нажмите /video!\n\n"
             "<b>Команды</b>\n"
-            "/now — занятия, которые идут сейчас\n"
-            "/today — занятия на сегодня\n"
-            "/tomorrow — занятия на завтра\n"
+            "/now — текущие занятия\n"
+            "/today — расписание на сегодня\n"
+            "/tomorrow — расписание на завтра\n"
             "/week — расписание на неделю\n"
             "/settings — настройки напоминаний\n"
-            "/connect — вход/выход\n"
+            "/connect — вход/выход из аккаунта\n"
             "/support — связь с администратором (текст и фото)\n"
-            "/disconnect — удалить мои данные\n"
-            "/oferta — условия использования (публичная оферта)\n"
-            "/video — видеоинструкция по использованию бота\n\n"
-            "Пароль хранится в зашифрованном виде и используется только для получения расписания.\n\n"
-            "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету.</i>"
+            "/disconnect — удаление данных\n"
+            "/oferta — условия использования (публичная оферта)\n\n"
+            "Ваш пароль хранится в зашифрованном виде и используется только для получения расписания.\n\n"
+            "<i>Этот бот разработан студентами Казанского университета.</i>"
         ),
     },
 }
