@@ -222,12 +222,12 @@ EXTRA_TEXTS = {
         "renew_wait": "⏳ So‘rovingiz allaqachon yuborilgan. Admin javobini kuting.",
         "help_text": (
             "ℹ️ <b>Bot nima qiladi?</b>\n"
-            "Ikki universitet saytidagi dars jadvalingizni o‘qiydi va dars boshlanishidan oldin "
-            "eslatma yuboradi:\n"
-            "1️⃣ <b>uz.do-kazankiu.ru</b> — portal jadvali\n"
-            "2️⃣ <b>do-kazankiu.ru</b> — guruhingizning Google kalendari\n"
-            "Ikkala saytga ham ulansangiz, darslar bitta jadvalda ko‘rsatiladi.\n\n"
-            "ℹ️ <b>Botdan foydalanish bo‘yicha VIDEO qo‘llanmani ko‘rish uchun :</b> /video ni bosing!\n\n"
+            "Ikki sayt — rus platformasi (do-kazankiu.ru) va o'zbek platformasi (uz.do-kazankiu.ru) dagi doimiy yangilanib turuvchi dars jadvallari bitta bot orqali olinadi. "
+            "Darslar haqida eslatmalar yuboradi:\n"
+            "1️⃣ <b>uz.do-kazankiu.ru</b> — asosiy dars platforma\n"
+            "2️⃣ <b>do-kazankiu.ru</b> — rus platforma\n\n"
+
+            "ℹ️ <b>Botdan foydalanishdan oldin VIDEO qo‘llanmani ko‘ring! </b> /video ni bosing!\n\n"
             "<b>Buyruqlar</b>\n"
             "/now — hozir davom etayotgan darslar\n"
             "/today — bugungi darslar\n"
