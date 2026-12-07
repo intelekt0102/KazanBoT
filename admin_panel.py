@@ -255,8 +255,13 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def broadcast_confirm(text, count):
+def broadcast_confirm(text, count, media=None):
+    """media — «🎬 Video» kabi nom (video/rasm/fayl yuborilganda, yuqoridagi xabarning o'zi ketadi)."""
+
     preview = escape(text if len(text) <= 1500 else text[:1500] + "…")
+
+    if media:
+        preview = f"{media} (yuqoridagi xabaringiz)" + (f", izohi:\n{preview}" if preview else ", izohsiz")
 
     return (
         f"📣 <b>Hammaga xabar</b> — {count} ta faol foydalanuvchiga:\n\n{preview}\n\nYuborilsinmi?",

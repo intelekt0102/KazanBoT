@@ -100,7 +100,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   Tasdiqlash qo'lda: adminga xabarda «birinchi marta — sinov uchun ✅ 1 hafta» yoki «avval foydalangan» ogohlantirishi.
 - 🛠 Admin panel (faqat adminning menyusida «🛠 Admin panel» tugmasi yoki `/admin`; `admin_panel.py`):
   📊 Statistika · 👥 Foydalanuvchilar (10 tadan, sahifalab) · ⏳ Kutayotganlar · ⌛ Muddati tugayotganlar (7 kun ichida
-  va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (oldin ko'rib, tasdiqlab).
+  va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (matn, video, rasm yoki fayl izohi bilan; oldin ko'rib, tasdiqlab).
   Foydalanuvchi kartochkasi: holat, muddat, ulangan saytlar, til; tugmalar — muddat berish/uzaytirish, bloklash /
   blokdan chiqarish, rad etish (kutayotganlar uchun), 💬 xabar yozish.
 - 📵 Botni bloklagan / 🗑 Telegram akkaunti o'chirilgan foydalanuvchi (`reach.py`): bloklashi bilan (yoki eslatma,

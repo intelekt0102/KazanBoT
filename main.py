@@ -2688,13 +2688,25 @@ async def unblock_command(message: Message):
     )
 
 
-async def _run_broadcast(ids, text, report_to):
+# Hammaga xabarda yuborish mumkin bo'lgan turlar -> admin uchun nomi
+BROADCAST_MEDIA = {
+    "video": "🎬 Video", "animation": "🎞 GIF", "photo": "🖼 Rasm", "document": "📎 Fayl",
+    "video_note": "⏺ Dumaloq video", "voice": "🎤 Ovozli xabar", "audio": "🎵 Audio",
+}
+
+
+async def _run_broadcast(ids, text, report_to, copy_from=None):
+    """copy_from=(chat_id, message_id) — admin yuborgan video/rasm/fayl izohi bilan nusxalanadi."""
+
     sent = failed = 0
     left = {database.LEFT_BLOCKED: [], database.LEFT_DELETED: []}
 
     for telegram_id in ids:
         try:
-            await bot.send_message(telegram_id, escape(text))
+            if copy_from:
+                await bot.copy_message(telegram_id, copy_from[0], copy_from[1])
+            else:
+                await bot.send_message(telegram_id, escape(text))
             sent += 1
         except TelegramForbiddenError as error:
             # Botni bloklagan / akkaunti o'chirilgan — belgilanadi va ma'lumotlari o'chiriladi
@@ -3207,19 +3219,21 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
         await state.set_state(AdminStates.broadcast)
         await state.update_data(broadcast_text=None)
         await callback.message.answer(
-            "📣 Barcha faol foydalanuvchilarga yuboriladigan xabar matnini yozing.\nBekor qilish: /cancel"
+            "📣 Barcha faol foydalanuvchilarga yuboriladigan xabarni yuboring: matn, video, rasm yoki fayl "
+            "(tushuntirishni videoning izohiga yozsangiz bo'ladi).\nBekor qilish: /cancel"
         )
 
     elif action == "bc_go":
-        text = (await state.get_data()).get("broadcast_text")
+        data = await state.get_data()
+        text, copy_from = data.get("broadcast_text"), data.get("broadcast_copy")
         await state.clear()
 
-        if not text:
-            await edit_or_send(callback, "Xabar matni topilmadi. Qaytadan boshlang.", admin_panel.back_keyboard())
+        if not text and not copy_from:
+            await edit_or_send(callback, "Xabar topilmadi. Qaytadan boshlang.", admin_panel.back_keyboard())
             return
 
         ids = await database.get_user_ids("approved")
-        start_background(_run_broadcast(ids, text, callback.message))
+        start_background(_run_broadcast(ids, text, callback.message, copy_from=copy_from))
         await edit_or_send(
             callback, f"📣 {len(ids)} ta foydalanuvchiga yuborish boshlandi. Tugagach hisobot beraman."
         )
@@ -3258,12 +3272,30 @@ async def admin_broadcast_handler(message: Message, state: FSMContext):
         return
 
     text = (message.text or "").strip()
+    media = next((name for name in BROADCAST_MEDIA if getattr(message, name, None)), None)
 
-    if not text:
-        await message.answer("Faqat matn yuborish mumkin. Xabar matnini yozing yoki /cancel.")
+    if getattr(message, "media_group_id", None):
+        await message.answer(
+            "Bir nechta video/rasm (albom) yuborib bo'lmaydi — bittadan yuboring "
+            "(tushuntirish matnini videoning izohiga yozing) yoki /cancel."
+        )
         return
 
-    await state.update_data(broadcast_text=text)
+    if media:
+        # Video/rasm/fayl izohi bilan birga nusxa ko'chirib yuboriladi (qayta yuklanmaydi, «forward» belgisisiz)
+        await state.update_data(broadcast_text=None, broadcast_copy=[message.chat.id, message.message_id])
+        count = len(await database.get_user_ids("approved"))
+        preview, keyboard = admin_panel.broadcast_confirm(
+            (getattr(message, "caption", None) or "").strip(), count, media=BROADCAST_MEDIA[media]
+        )
+        await message.answer(preview, reply_markup=keyboard)
+        return
+
+    if not text:
+        await message.answer("Matn, video, rasm yoki fayl yuboring, yoki /cancel.")
+        return
+
+    await state.update_data(broadcast_text=text, broadcast_copy=None)
     count = len(await database.get_user_ids("approved"))
     preview, keyboard = admin_panel.broadcast_confirm(text, count)
 
