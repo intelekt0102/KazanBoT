@@ -114,7 +114,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / umrbod** ga tasdiqlaydi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da
   ko'rinadi. Tugashidan 1 kun oldin ogohlantiriladi; tugagach holat `expired` bo'ladi (har daqiqada tekshiriladi,
-  `access_loop`), bot ishlamaydi, foydalanuvchiga «📨 Uzaytirishni so‘rash» tugmasi, adminga muddat tugmalari keladi.
+  `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo'lmasa 5614682103752384; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «DARS BOSHLANDI!» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
   Muddati tugamagan foydalanuvchiga uzaytirilsa — joriy tugash vaqtidan qo'shiladi. Avval tasdiqlanganlar — umrbod.
 
 ## Muhit o'zgaruvchilari (Railway Variables)

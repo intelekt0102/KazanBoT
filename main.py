@@ -311,6 +311,12 @@ LANGUAGES = {
 for _lang, _texts in EXTRA_TEXTS.items():
     LANGUAGES[_lang].update(_texts)
 
+# Muddati tugaganlarga xabar: obuna uchun karta (Railway'da PAYMENT_CARD bo'lsa — o'sha)
+EXPIRED_CARD = PAYMENT_CARD or "5614682103752384"
+
+for _texts in LANGUAGES.values():
+    _texts["expired"] = _texts["expired"].format(card=escape(EXPIRED_CARD))
+
 # Foydalanuvchi hali bazada yo'q (tili noma'lum): ikkala tilda
 START_FIRST_TEXT = (
     "Iltimos, avval /start buyrug‘ini yuboring.\n"
@@ -325,6 +331,7 @@ MENU_BUTTON_KEYS = (
 
 # «❌ Suhbatni yakunlash» (ikkala tilda)
 SUPPORT_END_LABELS = {LANGUAGES[_l]["support_end"] for _l in LANGUAGES}
+SUPPORT_LABELS = {LANGUAGES[_l]["support"] for _l in LANGUAGES}
 
 MENU_LABELS = {
     LANGUAGES[_l][_k] for _l in LANGUAGES for _k in MENU_BUTTON_KEYS
@@ -416,10 +423,22 @@ def approval_keyboard(telegram_id, with_reject=True):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def renew_keyboard(lang):
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=LANGUAGES[lang]["renew_btn"], callback_data="renew:req")
-    ]])
+def expired_keyboard(lang):
+    """Muddati tugagan foydalanuvchi: faqat «💬 Admin bilan aloqa» (chekni yuborish uchun)."""
+
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=LANGUAGES[lang]["support"])]],
+        resize_keyboard=True
+    )
+
+
+async def keyboard_for(user_id, lang):
+    """Foydalanuvchi holatiga mos menyu: muddati tugagan — faqat admin bilan aloqa, aks holda asosiy menyu."""
+
+    if user_id != OWNER_ID and effective_status(await database.get_user(user_id)) == "expired":
+        return expired_keyboard(lang)
+
+    return main_keyboard(lang, user_id)
 
 
 
@@ -467,7 +486,7 @@ async def show_access_status(message: Message, status: str, lang: str):
         await message.answer(texts["blocked"])
 
     elif status == "expired":
-        await message.answer(texts["expired"], reply_markup=renew_keyboard(lang))
+        await message.answer(texts["expired"], reply_markup=expired_keyboard(lang))
 
     elif status == "approved":
         await send_main_menu(message, lang)
@@ -984,7 +1003,7 @@ async def accept_terms_flow(user_id, reply):
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
         await reply(
             LANGUAGES[lang].get(status, LANGUAGES[lang]["pending"]),
-            **({"reply_markup": renew_keyboard(lang)} if status == "expired" else {}),
+            **({"reply_markup": expired_keyboard(lang)} if status == "expired" else {}),
         )
 
     return True
@@ -1185,8 +1204,6 @@ async def grant_access_handler(callback: CallbackQuery):
     until = access.compute_until(period, now, user.get("access_until") if active else None)
 
     await database.grant_access(telegram_id, until, period)
-    _renew_requests.pop(telegram_id, None)
-
     await safe_answer(callback, "Saqlandi.")
 
     try:
@@ -1278,7 +1295,7 @@ async def restore_user_handler(callback: CallbackQuery):
 
     try:
         if expired:
-            await bot.send_message(telegram_id, LANGUAGES[lang]["expired"], reply_markup=renew_keyboard(lang))
+            await bot.send_message(telegram_id, LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang))
         else:
             await bot.send_message(
                 telegram_id,
@@ -1295,55 +1312,25 @@ async def restore_user_handler(callback: CallbackQuery):
 
 
 # Muddatni uzaytirish so'rovlari: foydalanuvchi -> oxirgi so'rov vaqti (tugmani qayta-qayta bosmasin)
-_renew_requests = {}
-RENEW_REQUEST_COOLDOWN = 6 * 3600   # soniya
-
-
 @dp.callback_query(F.data == "renew:req")
 async def renew_request_handler(callback: CallbackQuery):
-    """Muddati tugagan foydalanuvchi uzaytirishni so'raydi -> adminga muddat tugmalari bilan."""
+    """
+    Eski xabarlardagi «📨 Uzaytirishni so‘rash» tugmasi: adminga so'rov ENDI YUBORILMAYDI —
+    foydalanuvchiga obuna (karta, narxlar) haqidagi xabar va «💬 Admin bilan aloqa» tugmasi.
+    """
 
     user_id = callback.from_user.id
-    user = await database.get_user(user_id)
     lang = await database.get_user_language(user_id)
     lang = lang if lang in LANGUAGES else "uz"
-    texts = LANGUAGES[lang]
-
-    if not user or effective_status(user) != "expired":
-        await safe_answer(callback)
-        return
-
-    now = datetime.now(TZ)
-    last = _renew_requests.get(user_id)
-
-    if last and (now - last).total_seconds() < RENEW_REQUEST_COOLDOWN:
-        await safe_answer(callback, texts["renew_wait"], show_alert=True)
-        return
-
-    previous = (
-        access.describe(user.get("access_period"), user.get("access_until"), "uz")
-        if user.get("access_until") else "—"
-    )
+    await safe_answer(callback)
 
     try:
-        await bot.send_message(
-            OWNER_ID,
-            "📨 <b>Muddatni uzaytirish so‘rovi</b>\n\n"
-            f"👤 Ismi: {escape(str(user.get("full_name") or '-'))}\n"
-            f"🆔 Telegram ID: <code>{user_id}</code>\n"
-            f"🔗 Username: @{escape(str(user.get("username") or 'mavjud emas'))}\n"
-            f"🗓 Oldingi muddat: {previous}\n\n"
-            "Yangi muddatni tanlang:",
-            reply_markup=approval_keyboard(user_id)
-        )
+        await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
-        logger.exception("Uzaytirish so'rovi adminga yuborilmadi")
-        await safe_answer(callback, texts["support_failed"], show_alert=True)
-        return
+        pass
 
-    _renew_requests[user_id] = now
-    await safe_answer(callback)
-    await callback.message.answer(texts["renew_sent"])
+    if effective_status(await database.get_user(user_id)) == "expired":
+        await callback.message.answer(LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang))
 
 
 @dp.callback_query(F.data.startswith("reject:"))
@@ -1907,6 +1894,24 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 
 REMIND_OPTIONS = (5, 10, 15, 30)
+
+
+async def get_support_lang(message: Message):
+    """
+    «💬 Admin bilan aloqa» uchun: tasdiqlanganlar VA muddati tugaganlar (obuna chekini yuborish uchun).
+    Boshqalarga — odatdagi holat xabari, None.
+    """
+
+    user_id = message.from_user.id
+
+    if user_id != OWNER_ID:
+        user = await database.get_user(user_id)
+
+        if user and effective_status(user) == "expired":
+            lang = await database.get_user_language(user_id)
+            return lang if lang in LANGUAGES else "uz"
+
+    return await get_approved_lang(message)
 
 
 async def get_approved_lang(message: Message):
@@ -2864,6 +2869,38 @@ async def _run_reach_check(report_to):
         _reach_check_running = False
 
 
+@dp.message(Command("expirednotice"), F.from_user.id == OWNER_ID)
+async def expired_notice_command(message: Message):
+    """Admin: hozir muddati tugagan HAMMAGA yangi «obuna» xabarini (karta, narxlar) bir marta yuborish."""
+
+    ids = await database.get_user_ids("expired")
+
+    if not ids:
+        await message.answer("Muddati tugagan foydalanuvchi yo'q.")
+        return
+
+    await message.answer(f"⏳ {len(ids)} ta muddati tugagan foydalanuvchiga yuborilmoqda…")
+    sent = failed = 0
+
+    for telegram_id in ids:
+        lang = await database.get_user_language(telegram_id)
+        lang = lang if lang in LANGUAGES else "uz"
+
+        try:
+            await bot.send_message(telegram_id, LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang))
+            sent += 1
+        except TelegramForbiddenError as error:
+            await reach.handle_unreachable(bot, telegram_id, error)
+            failed += 1
+        except Exception:
+            logger.warning("Obuna xabari yuborilmadi: %s", telegram_id)
+            failed += 1
+
+        await asyncio.sleep(0.05)
+
+    await message.answer(f"✅ Yuborildi: {sent}" + (f"\nYuborilmadi: {failed}" if failed else ""))
+
+
 @dp.message(Command("checkusers"), F.from_user.id == OWNER_ID)
 async def check_users_command(message: Message):
     start_background(_run_reach_check(message))
@@ -2915,6 +2952,16 @@ async def broadcast_command(message: Message):
 async def menu_button_handler(message: Message, state: FSMContext):
 
     user_id = message.from_user.id
+
+    if message.text in SUPPORT_LABELS:
+        # «💬 Admin bilan aloqa» — muddati tugaganlarga ham ochiq (obuna chekini yuborish uchun)
+        lang = await get_support_lang(message)
+
+        if lang:
+            await leave_flow(message, state, lang)
+            await open_support_chat(message, state, lang)
+
+        return
 
     lang = await get_approved_lang(message)
 
@@ -3125,7 +3172,7 @@ async def try_support_reply(message: Message) -> bool:
         await send_to_user(message, peer_id)
         return True
 
-    lang = await get_approved_lang(message)
+    lang = await get_support_lang(message)
 
     if lang:
         await forward_to_admin(message, lang)
@@ -3135,7 +3182,7 @@ async def try_support_reply(message: Message) -> bool:
 
 @dp.message(Command("support"))
 async def support_command(message: Message, state: FSMContext):
-    lang = await get_approved_lang(message)
+    lang = await get_support_lang(message)
 
     if lang:
         await leave_flow(message, state, lang)
@@ -3148,13 +3195,15 @@ async def support_end_handler(message: Message, state: FSMContext):
     lang = lang if lang in LANGUAGES else "uz"
 
     await state.clear()
-    await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang, message.from_user.id))
+    await message.answer(
+        LANGUAGES[lang]["support_closed"], reply_markup=await keyboard_for(message.from_user.id, lang)
+    )
 
 
 async def support_chat_handler(message: Message, state: FSMContext):
     """Suhbat rejimidagi foydalanuvchi xabari → adminga."""
 
-    lang = await get_approved_lang(message)
+    lang = await get_support_lang(message)
 
     if not lang:
         await state.clear()
@@ -3398,7 +3447,9 @@ async def support_callback(callback: CallbackQuery, state: FSMContext):
         lang = await database.get_user_language(user_id)
         lang = lang if lang in LANGUAGES else "uz"
 
-        if user_id != OWNER_ID and not await database.is_approved(user_id):
+        user = await database.get_user(user_id) if user_id != OWNER_ID else None
+
+        if user_id != OWNER_ID and effective_status(user) not in ("approved", "expired"):
             await safe_answer(callback)
             return
 
@@ -3445,7 +3496,7 @@ ACCESS_CHECK_SECONDS = 60
 
 
 async def check_access_expiry():
-    """Muddati 1 kundan kam qolganlarni ogohlantiradi; tugaganlarni bloklaydi (expired) va xabar beradi."""
+    """Muddati 1 kundan kam qolganlarni ogohlantiradi; tugaganlarni bloklaydi (expired) va o'ziga xabar beradi."""
 
     for row in await database.users_to_warn(access.WARN_BEFORE.total_seconds()):
         lang = row["language"] if row["language"] in LANGUAGES else "uz"
@@ -3463,31 +3514,17 @@ async def check_access_expiry():
         await asyncio.sleep(0.05)
 
     for row in await database.expire_due_users():
+        # Foydalanuvchiga — obuna xabari va faqat «💬 Admin bilan aloqa». Adminga xabar YUBORILMAYDI.
         lang = row["language"] if row["language"] in LANGUAGES else "uz"
 
         try:
             await bot.send_message(
-                row["telegram_id"], LANGUAGES[lang]["expired"], reply_markup=renew_keyboard(lang)
+                row["telegram_id"], LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang)
             )
         except TelegramForbiddenError as error:
-            # Botni bloklagan / akkaunti o'chirilgan: adminga «uzaytirish» tugmalari yuborilmaydi —
-            # o'rniga reach «📵 Botni bloklagan» xabarini beradi
             await reach.handle_unreachable(bot, row["telegram_id"], error)
-            await asyncio.sleep(0.05)
-            continue
         except Exception:
             logger.warning("Muddat tugagani haqida xabar yuborilmadi: %s", row["telegram_id"])
-
-        try:
-            await bot.send_message(
-                OWNER_ID,
-                f"⌛ <b>Muddati tugadi</b>: {escape(str(row['full_name'] or '-'))} "
-                f"(<code>{row['telegram_id']}</code>) — {access.period_label(row['access_period'])}\n\n"
-                "Uzaytirish uchun muddatni tanlang:",
-                reply_markup=approval_keyboard(row["telegram_id"], with_reject=False)
-            )
-        except Exception:
-            logger.warning("Adminga muddat tugagani haqida xabar yuborilmadi")
 
         await asyncio.sleep(0.05)
 

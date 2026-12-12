@@ -198,9 +198,15 @@ EXTRA_TEXTS = {
         "access_extended": "🔄 Foydalanish muddatingiz yangilandi.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
         "access_warning": "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi. Uzaytirish uchun adminga murojaat qiling.",
         "expired": (
-            "⌛ Botdan foydalanish muddatingiz tugadi.\n\n"
-            "Uzaytirish uchun «📨 Uzaytirishni so‘rash» tugmasini bosing — so‘rovingiz adminga yuboriladi.\n\n"
-            "Login va parolingizni botdan o‘chirish: /disconnect"
+            "❗️ Botdan foydalanish muddatingiz tugagan. Foydalanish muddatini uzaytirmoqchi bo‘lsangiz, "
+            "obuna sotib olishingizni tavsiya qilinadi.\n\n"
+            "Obuna sotib olish uchun <code>{card}</code> karta raqamiga obuna narxini o‘tkazing, "
+            "chekni «💬 Admin bilan aloqa» orqali yuboring, so‘ngra admin muddatingizni uzaytiradi.\n\n"
+            "💳 Obuna narxlari:\n"
+            "• 1 oy — 15 000 so‘m\n"
+            "• 3 oy — 39 000 so‘m\n"
+            "• 6 oy — 69 000 so‘m\n"
+            "• 1 yil — 119 000 so‘m"
         ),
         "renew_btn": "📨 Uzaytirishni so‘rash",
         "returned_user": (
@@ -436,9 +442,14 @@ EXTRA_TEXTS = {
         "access_extended": "🔄 Срок вашего доступа обновлён.\n\n🗓 Срок доступа: <b>{value}</b>",
         "access_warning": "⏳ Срок вашего доступа к боту закончится <b>{date}</b>. Чтобы продлить, обратитесь к администратору.",
         "expired": (
-            "⌛ Срок вашего доступа к боту истёк.\n\n"
-            "Чтобы продлить, нажмите «📨 Запросить продление» — запрос получит администратор.\n\n"
-            "Удалить ваш логин и пароль из бота: /disconnect"
+            "❗️ Срок вашего доступа к боту истёк. Если хотите продлить доступ, рекомендуем оформить подписку.\n\n"
+            "Для оформления подписки переведите её стоимость на карту <code>{card}</code>, "
+            "отправьте чек через «💬 Связь с админом», после чего администратор продлит ваш доступ.\n\n"
+            "💳 Стоимость подписки:\n"
+            "• 1 месяц — 15 000 сум\n"
+            "• 3 месяца — 39 000 сум\n"
+            "• 6 месяцев — 69 000 сум\n"
+            "• 1 год — 119 000 сум"
         ),
         "renew_btn": "📨 Запросить продление",
         "returned_user": (
