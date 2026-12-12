@@ -199,7 +199,7 @@ EXTRA_TEXTS = {
         "access_warning": "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi. Uzaytirish uchun adminga murojaat qiling.",
         "expired": (
             "❗️ Botdan foydalanish muddatingiz tugagan. Foydalanish muddatini uzaytirmoqchi bo‘lsangiz, "
-            "obuna sotib olishingizni tavsiya qilinadi.\n\n"
+            "obuna sotib olishingiz tavsiya qilinadi.\n\n"
             "Obuna sotib olish uchun <code>{card}</code> karta raqamiga obuna narxini o‘tkazing, "
             "chekni «💬 Admin bilan aloqa» orqali yuboring, so‘ngra admin muddatingizni uzaytiradi.\n\n"
             "💳 Obuna narxlari:\n"
