@@ -255,6 +255,24 @@ async def grant_access(telegram_id, until, period):
         """, telegram_id, until, period)
 
 
+async def end_access(telegram_id):
+    """
+    Admin muddatni HOZIR tugatdi (masalan, xato uzaytirilgan bo'lsa): holat 'expired', tugash vaqti — hozir.
+    Faqat faol (approved) foydalanuvchi uchun. Qaytaradi: language — tugatilgan bo'lsa, aks holda None.
+    """
+
+    async with pool.acquire() as conn:
+        return await conn.fetchval("""
+            UPDATE users
+            SET status = 'expired',
+                access_until = NOW(),
+                expiry_warned = TRUE,
+                updated_at = NOW()
+            WHERE telegram_id = $1 AND status = 'approved'
+            RETURNING COALESCE(language, 'uz')
+        """, telegram_id)
+
+
 # ---------- Bot yetib bora olmagan / qaytgan foydalanuvchi ----------
 
 LEFT_BLOCKED = "blocked"    # foydalanuvchi botni bloklagan

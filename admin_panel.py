@@ -8,7 +8,7 @@ Foydalanuvchi kartochkasi: muddat berish/uzaytirish, bloklash/blokdan chiqarish,
 
 Bu faylda faqat matn va tugmalar quriladi; handlerlar main.py da («ADMIN PANEL» bo'limi).
 Callback'lar: adm:menu, adm:stats, adm:list:<all|pending|expiring|connected>:<sahifa>, adm:u:<id>,
-adm:block:<id>, adm:term:<id>, adm:msg:<id>, adm:find, adm:bc, adm:bc_go, adm:bc_no.
+adm:block:<id>, adm:term:<id>, adm:endq:<id>, adm:end:<id>, adm:msg:<id>, adm:find, adm:bc, adm:bc_go, adm:bc_no.
 """
 
 from html import escape
@@ -194,6 +194,22 @@ def list_view(kind, rows, total, page):
     return text, InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
+def end_confirm(telegram_id, name):
+    """«⏹ Muddatni hozir tugatish» — tasdiqlash (xato bosilmasin)."""
+
+    text = (
+        f"⏹ <b>{escape(str(name))}</b> ning foydalanish muddati HOZIR tugatilsinmi?\n\n"
+        "Bot unga yopiladi: faqat «💬 Admin bilan aloqa» qoladi, eslatmalar to'xtaydi, "
+        "unga obuna (karta, narxlar) xabari boradi. Login-paroli saqlanadi — keyin muddat bersangiz, "
+        "hammasi qayta ishlaydi."
+    )
+
+    return text, InlineKeyboardMarkup(inline_keyboard=[
+        [_btn("✅ Ha, hozir tugatish", f"adm:end:{telegram_id}")],
+        [_btn("⬅️ Yo'q, ortga", f"adm:u:{telegram_id}")],
+    ])
+
+
 def search_view(query, rows):
     if not rows:
         return (
@@ -264,6 +280,9 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
         keyboard.append([_btn("✅ Blokdan chiqarish (muddat tanlash)", f"adm:term:{telegram_id}")])
     else:
         keyboard.append([_btn("🗓 Muddat berish / uzaytirish", f"adm:term:{telegram_id}")])
+
+        if status == "approved":
+            keyboard.append([_btn("⏹ Muddatni hozir tugatish", f"adm:endq:{telegram_id}")])
 
         if status != "rejected":
             keyboard.append([_btn("🚫 Bloklash", f"adm:block:{telegram_id}")])

@@ -3308,6 +3308,30 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
         ])
         await edit_or_send(callback, "🗓 Foydalanish muddatini tanlang:", keyboard)
 
+    elif action == "endq" and target is not None:
+        user = await database.get_user(target)
+        name = (dict(user) if user else {}).get("full_name") or target
+        text, keyboard = admin_panel.end_confirm(target, name)
+        await edit_or_send(callback, text, keyboard)
+
+    elif action == "end" and target is not None:
+        if target == OWNER_ID:
+            return
+
+        lang = await database.end_access(target)
+
+        if lang:
+            lang = lang if lang in LANGUAGES else "uz"
+
+            try:
+                await bot.send_message(target, LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang))
+            except TelegramForbiddenError as error:
+                await reach.handle_unreachable(bot, target, error)
+            except Exception:
+                logger.warning("Muddat tugatilgani haqida xabar yuborilmadi: %s", target)
+
+        await show_user_card(callback, target)
+
     elif action == "block" and target is not None:
         if target == OWNER_ID:
             return
