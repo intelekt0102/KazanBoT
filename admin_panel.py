@@ -7,7 +7,7 @@ Admin panel: buyruq yozmasdan, tugmalar orqali boshqarish (faqat OWNER_ID uchun,
 Foydalanuvchi kartochkasi: muddat berish/uzaytirish, bloklash/blokdan chiqarish, xabar yozish.
 
 Bu faylda faqat matn va tugmalar quriladi; handlerlar main.py da («ADMIN PANEL» bo'limi).
-Callback'lar: adm:menu, adm:stats, adm:list:<all|pending|expiring>:<sahifa>, adm:u:<id>,
+Callback'lar: adm:menu, adm:stats, adm:list:<all|pending|expiring|connected>:<sahifa>, adm:u:<id>,
 adm:block:<id>, adm:term:<id>, adm:msg:<id>, adm:find, adm:bc, adm:bc_go, adm:bc_no.
 """
 
@@ -68,12 +68,18 @@ LIST_TITLES = {
     "all": "👥 <b>Foydalanuvchilar</b>",
     "pending": "⏳ <b>Tasdiq kutayotganlar</b>",
     "expiring": "⌛ <b>Muddati 7 kun ichida tugaydiganlar va tugaganlar</b>",
+    "connected": "🔐 <b>Saytlarga ulanganlar</b>",
 }
+
+# «Saytlarga ulanganlar» ro'yxatida har bir foydalanuvchi yonida qaysi saytga ulangani
+SITE_MARKS = (("on_site1", "UZ"), ("on_site2", "RU"))
+SITES_LEGEND = "UZ — uz.do-kazankiu.ru (o'zbek platformasi)\nRU — do-kazankiu.ru (rus platformasi)"
 
 LIST_EMPTY = {
     "all": "Foydalanuvchilar yo'q.",
     "pending": "Tasdiq kutayotgan foydalanuvchi yo'q.",
     "expiring": "Muddati yaqinda tugaydigan foydalanuvchi yo'q.",
+    "connected": "Hali hech kim saytga ulanmagan.",
 }
 
 
@@ -90,6 +96,7 @@ def panel_keyboard():
         [_btn("📊 Statistika", "adm:stats"), _btn("👥 Foydalanuvchilar", "adm:list:all:0")],
         [_btn("⏳ Kutayotganlar", "adm:list:pending:0"), _btn("⌛ Muddati tugayotganlar", "adm:list:expiring:0")],
         [_btn("🔍 Foydalanuvchini topish", "adm:find"), _btn("📣 Hammaga xabar", "adm:bc")],
+        [_btn("🔐 Saytlarga ulanganlar", "adm:list:connected:0")],
         [_btn("📵 Bloklaganlarni tekshirish", "adm:reach")],
     ])
 
@@ -134,16 +141,22 @@ def short_term(row):
     return f"{until.astimezone(access.TZ):%d.%m.%Y}"
 
 
-def user_button_text(row):
+def site_marks(row):
+    """«UZ + RU» — qaysi saytlarga ulangan (ro'yxat so'rovida on_site1/on_site2 bo'lsa)."""
+
+    return " + ".join(mark for key, mark in SITE_MARKS if _field(row, key))
+
+
+def user_button_text(row, show_sites=False):
     name = str(row["full_name"] or row["username"] or row["telegram_id"])
 
     if len(name) > 28:
         name = name[:27] + "…"
 
-    term = short_term(row)
+    extra = site_marks(row) if show_sites else short_term(row)
     icon = status_icon(row)
 
-    return f"{icon} {name}" + (f" · {term}" if term else "")
+    return f"{icon} {name}" + (f" · {extra}" if extra else "")
 
 
 def list_view(kind, rows, total, page):
@@ -156,8 +169,14 @@ def list_view(kind, rows, total, page):
         return f"{title}\n\n{LIST_EMPTY.get(kind, '')}", back_keyboard()
 
     text = f"{title}\n\nJami: {total}" + (f" · sahifa {page + 1}/{pages}" if pages > 1 else "")
+    show_sites = kind == "connected"
 
-    keyboard = [[_btn(user_button_text(row), f"adm:u:{row['telegram_id']}")] for row in rows]
+    if show_sites:
+        text += f"\n\n{SITES_LEGEND}"
+
+    keyboard = [
+        [_btn(user_button_text(row, show_sites), f"adm:u:{row['telegram_id']}")] for row in rows
+    ]
 
     nav = []
 

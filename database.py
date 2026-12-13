@@ -885,6 +885,12 @@ _USER_FILTERS = {
         "AND access_until <= NOW() + INTERVAL '7 days')",
         "access_until ASC NULLS LAST",
     ),
+    # kamida bitta saytga (login-parol bilan) ulanganlar
+    "connected": (
+        "EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = users.telegram_id) "
+        "OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = users.telegram_id)",
+        "full_name ASC NULLS LAST",
+    ),
 }
 
 
@@ -896,7 +902,9 @@ async def list_users_page(kind="all", offset=0, limit=10):
     async with pool.acquire() as conn:
         total = await conn.fetchval(f"SELECT COUNT(*) FROM users WHERE {where}")
         rows = await conn.fetch(f"""
-            SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason
+            SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason,
+                   EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = users.telegram_id) AS on_site1,
+                   EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = users.telegram_id) AS on_site2
             FROM users
             WHERE {where}
             ORDER BY {order}, telegram_id
