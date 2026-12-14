@@ -585,9 +585,9 @@ async def send_schedule_to_user(
                 if lang == "uz" and today_only
                 else "📭 На сегодня занятий не найдено."
                 if today_only
-                else "📭 Haftalik jadvalda darslar topilmadi."
+                else "📭 Bu haftaga onlayn darslar rejalashtirilmagan."
                 if lang == "uz"
-                else "📭 В расписании занятий не найдено."
+                else "📭 На этой неделе онлайн-занятий не запланировано."
             )
 
             await status_message.edit_text(result_text)

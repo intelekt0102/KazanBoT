@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import datetime, timedelta, time as dtime
 from html import escape
@@ -269,8 +270,17 @@ def parse_schedule(page_html):
         )
 
     schedule = []
+    day_elements = schedule_container.select(".ws-day")
 
-    for day_element in schedule_container.select(".ws-day"):
+    if not day_elements and not schedule_container.select_one(".ws-empty"):
+        # Sayt «Bu haftaga rejalashtirilgan onlayn dars yo'q» (.ws-empty) demagan, kunlar ham yo'q —
+        # sahifa tuzilishi o'zgargan bo'lishi mumkin: admin loglarda ko'rsin
+        logging.getLogger(__name__).warning(
+            "1-sayt jadvalida kunlar (.ws-day) ham, «dars yo'q» belgisi (.ws-empty) ham topilmadi — "
+            "sahifa tuzilishi o'zgargan bo'lishi mumkin"
+        )
+
+    for day_element in day_elements:
 
         day_name_element = day_element.select_one(".ws-day-name")
 
@@ -659,6 +669,11 @@ HOLIDAY_NAMES_RU = {
     "yakuniy imtihon": "Итоговый экзамен",
     "imtihon": "Экзамен",
     "bayram": "Праздник",
+    "qishki dam olish": "Зимние каникулы",
+    "yozgi dam olish": "Летние каникулы",
+    "ta'til": "Каникулы",
+    "qishki ta'til": "Зимние каникулы",
+    "yozgi ta'til": "Летние каникулы",
 }
 
 
@@ -679,7 +694,7 @@ def holiday_text(day, lang="uz", when=None, other_lessons=False):
     standard_note = _plain(note) == _plain(DEFAULT_HOLIDAY_NOTE)
 
     if lang == "ru":
-        title = HOLIDAY_NAMES_RU.get(name.lower(), name)
+        title = HOLIDAY_NAMES_RU.get(_plain(name), name)
         prefix = {"today": "Сегодня — ", "tomorrow": "Завтра — "}.get(when, "")
         rest = (
             "На uz.do-kazankiu.ru онлайн-занятий не будет."
