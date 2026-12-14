@@ -170,7 +170,6 @@ EXTRA_TEXTS = {
         "terms_prompt": (
             "📄 <b>Foydalanish shartlari</b>\n\n"
             "Botdan foydalanishdan oldin {link} bilan tanishing.\n\n"
-            "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas va universitet nomidan ish yuritmaydi.</i>\n\n"
             "Shartlarga rozi bo‘lsangiz, pastdagi <b>«Ha, roziman»</b> tugmasini bosing. "
             "Shu bilan siz shartlarni qabul qilasiz va universitet ma’lumotlaringiz (login va parolingiz) "
             "faqat xizmat ko‘rsatish uchun ishlatilishiga rozilik bildirasiz."
@@ -420,7 +419,6 @@ EXTRA_TEXTS = {
         "terms_prompt": (
             "📄 <b>Условия использования</b>\n\n"
             "Перед началом ознакомьтесь с {link}.\n\n"
-            "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету и не действует от его имени.</i>\n\n"
             "Если вы согласны с условиями, нажмите кнопку <b>«Да, согласен»</b> внизу. "
             "Тем самым вы принимаете условия и соглашаетесь, что ваши университетские данные "
             "(логин и пароль) используются только для оказания услуги."
