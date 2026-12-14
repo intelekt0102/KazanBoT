@@ -163,8 +163,6 @@ EXTRA_TEXTS = {
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
-            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
-            "admin muddatingizni uzaytiradi."
         ),
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
@@ -412,8 +410,6 @@ EXTRA_TEXTS = {
         ),
         "pending": (
             "⏳ Ваша заявка отправлена администратору. После одобрения начнётся бесплатная неделя.\n\n"
-            "Для оплаты: переведите на карту → отправьте чек через «💬 Связь с админом» → "
-            "администратор продлит доступ."
         ),
         "pay_card": "💳 Карта: <code>{card}</code>",
         "terms_prompt": (
