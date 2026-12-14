@@ -971,6 +971,29 @@ async def get_user_ids(status="approved"):
     return [row["telegram_id"] for row in rows]
 
 
+async def get_broadcast_ids(audience="active"):
+    """
+    Hammaga xabar qabul qiluvchilari:
+    active — faollar (tasdiqlangan, muddati tugamagan); expired — muddati tugaganlar
+    (holati 'expired' yoki muddati o'tib, fon tekshiruvi hali belgilamagan); both — ikkalasi.
+    Botni tark etgan, bloklangan, rad etilgan va tasdiq kutayotganlar kirmaydi.
+    """
+
+    conditions = {
+        "active": "status = 'approved' AND (access_until IS NULL OR access_until > NOW())",
+        "expired": "status = 'expired' OR (status = 'approved' AND access_until <= NOW())",
+    }
+    conditions["both"] = f"({conditions['active']}) OR ({conditions['expired']})"
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            f"SELECT telegram_id FROM users WHERE {conditions.get(audience, conditions['active'])} "
+            "ORDER BY telegram_id"
+        )
+
+    return [row["telegram_id"] for row in rows]
+
+
 async def get_setting(key):
     async with pool.acquire() as conn:
         return await conn.fetchval("SELECT value FROM bot_settings WHERE key = $1", key)

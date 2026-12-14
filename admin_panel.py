@@ -293,17 +293,31 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def broadcast_confirm(text, count, media=None):
-    """media — «🎬 Video» kabi nom (video/rasm/fayl yuborilganda, yuqoridagi xabarning o'zi ketadi)."""
+def broadcast_confirm(text, counts, media=None):
+    """
+    counts — {"active": N, "expired": M} (eski chaqiruvlar uchun son ham bo'lishi mumkin — faollar).
+    media — «🎬 Video» kabi nom (video/rasm/fayl yuborilganda, yuqoridagi xabarning o'zi ketadi).
+    """
 
+    if not isinstance(counts, dict):
+        counts = {"active": counts, "expired": 0}
+
+    active, expired = counts.get("active", 0), counts.get("expired", 0)
     preview = escape(text if len(text) <= 1500 else text[:1500] + "…")
 
     if media:
         preview = f"{media} (yuqoridagi xabaringiz)" + (f", izohi:\n{preview}" if preview else ", izohsiz")
 
+    rows = [[_btn(f"✅ Faollarga ({active})", "adm:bc_go:active")]]
+
+    if expired:
+        rows.append([_btn(f"⌛ Muddati tugaganlarga ({expired})", "adm:bc_go:expired")])
+        rows.append([_btn(f"👥 Ikkalasiga ({active + expired})", "adm:bc_go:both")])
+
+    rows.append([_btn("❌ Bekor qilish", "adm:bc_no")])
+
     return (
-        f"📣 <b>Hammaga xabar</b> — {count} ta faol foydalanuvchiga:\n\n{preview}\n\nYuborilsinmi?",
-        InlineKeyboardMarkup(inline_keyboard=[[
-            _btn("✅ Yuborish", "adm:bc_go"), _btn("❌ Bekor qilish", "adm:bc_no"),
-        ]]),
+        f"📣 <b>Hammaga xabar</b>\n\n{preview}\n\n"
+        f"Kimga yuborilsin?\n✅ Faol: {active}\n⌛ Muddati tugagan: {expired}",
+        InlineKeyboardMarkup(inline_keyboard=rows),
     )

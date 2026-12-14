@@ -3411,10 +3411,13 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
             await edit_or_send(callback, "Xabar topilmadi. Qaytadan boshlang.", admin_panel.back_keyboard())
             return
 
-        ids = await database.get_user_ids("approved")
+        audience = parts[2] if len(parts) > 2 and parts[2] in BROADCAST_AUDIENCE else "active"
+        ids = await database.get_broadcast_ids(audience)
         start_background(_run_broadcast(ids, text, callback.message, copy_from=copy_from))
         await edit_or_send(
-            callback, f"📣 {len(ids)} ta foydalanuvchiga yuborish boshlandi. Tugagach hisobot beraman."
+            callback,
+            f"📣 {len(ids)} ta {BROADCAST_AUDIENCE[audience]} foydalanuvchiga yuborish boshlandi. "
+            "Tugagach hisobot beraman."
         )
 
     elif action == "reach":
@@ -3463,9 +3466,9 @@ async def admin_broadcast_handler(message: Message, state: FSMContext):
     if media:
         # Video/rasm/fayl izohi bilan birga nusxa ko'chirib yuboriladi (qayta yuklanmaydi, «forward» belgisisiz)
         await state.update_data(broadcast_text=None, broadcast_copy=[message.chat.id, message.message_id])
-        count = len(await database.get_user_ids("approved"))
         preview, keyboard = admin_panel.broadcast_confirm(
-            (getattr(message, "caption", None) or "").strip(), count, media=BROADCAST_MEDIA[media]
+            (getattr(message, "caption", None) or "").strip(), await _broadcast_counts(),
+            media=BROADCAST_MEDIA[media]
         )
         await message.answer(preview, reply_markup=keyboard)
         return
@@ -3475,10 +3478,19 @@ async def admin_broadcast_handler(message: Message, state: FSMContext):
         return
 
     await state.update_data(broadcast_text=text, broadcast_copy=None)
-    count = len(await database.get_user_ids("approved"))
-    preview, keyboard = admin_panel.broadcast_confirm(text, count)
+    preview, keyboard = admin_panel.broadcast_confirm(text, await _broadcast_counts())
 
     await message.answer(preview, reply_markup=keyboard)
+
+
+async def _broadcast_counts():
+    return {
+        "active": len(await database.get_broadcast_ids("active")),
+        "expired": len(await database.get_broadcast_ids("expired")),
+    }
+
+
+BROADCAST_AUDIENCE = {"active": "faol", "expired": "muddati tugagan", "both": "faol va muddati tugagan"}
 
 
 dp.message.register(admin_find_handler, AdminStates.find)
