@@ -5,7 +5,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Ertangi dars",
         "settings": "⚙️ Sozlamalar",
         "loading": "⏳ Yuklanmoqda...",
-        "connect_first": "🔐 Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
+        "connect_first": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet profilingizga ulaning.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
         "login_intro": "Darslar haqidagi ma’lumotlarni olish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
         "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
@@ -156,9 +156,9 @@ EXTRA_TEXTS = {
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
             "• 1 oy — 15 000 so‘m\n"
-            "• 3 oy — 39 000 so‘m\n"
+            "• 3 oy — 39 000 so‘m (tejamli)\n"
             "• 6 oy — 69 000 so‘m\n"
-            "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
+            "• 1 yil — 119 000 so‘m (eng foydali)\n\n"
             "Tilni tanlang / Выберите язык:"
         ),
         "pending": (
@@ -254,7 +254,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Занятия на завтра",
         "settings": "⚙️ Настройки",
         "loading": "⏳ Загрузка...",
-        "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
+        "connect_first": "Сначала подключитесь к своему университетскому профилю через кнопку «🔐 Вход/выход из системы».",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
         "login_intro": "Чтобы получать информацию о занятиях, необходимо подключиться к вашему личному профилю на сайте uz.do-kazankiu.ru!",
         "need_admin_approval": "Сначала необходимо дождаться одобрения администратора.",
@@ -403,9 +403,9 @@ EXTRA_TEXTS = {
             "🎁 Первая неделя — <b>БЕСПЛАТНО!</b>\n\n"
             "💳 Далее стоимость подписки:\n"
             "• 1 месяц — 15 000 сум\n"
-            "• 3 месяца — 39 000 сум\n"
+            "• 3 месяца — 39 000 сум (экономно)\n"
             "• 6 месяцев — 69 000 сум\n"
-            "• 1 год — 119 000 сум (4 месяца в подарок!)\n\n"
+            "• 1 год — 119 000 сум (самый выгодный)\n\n"
             "Tilni tanlang / Выберите язык:"
         ),
         "pending": (
