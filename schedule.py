@@ -292,6 +292,18 @@ def parse_schedule(page_html):
             "lessons": []
         }
 
+        # Sayt bu kunni «Dam olish kuni» (ws-day-holiday) deb belgilagan: jadvalda dars turgan
+        # bo'lsa ham o'tkazilmaydi (saytning o'z izohi) — darslar olinmaydi, kun belgilanadi.
+        if "ws-day-holiday" in day_element.get("class", []) or day_element.select_one(".ws-holiday"):
+            name_element = day_element.select_one(".ws-holiday-name")
+            note_element = day_element.select_one(".ws-holiday-note")
+            day_data["holiday"] = {
+                "name": name_element.get_text(" ", strip=True) if name_element else "Dam olish kuni",
+                "note": note_element.get_text(" ", strip=True) if note_element else "",
+            }
+            schedule.append(day_data)
+            continue
+
         for lesson_element in day_element.select(".ws-lesson"):
 
             def get_text(selector):
@@ -626,6 +638,70 @@ def format_lesson(lesson, lang="uz", show_status=False, now=None):
     return "\n".join(lines)
 
 
+DEFAULT_HOLIDAY_NAME = "Dam olish kuni"
+DEFAULT_HOLIDAY_NOTE = "Onlayn darslar bo'lmaydi"
+
+
+def _plain(text):
+    """Solishtirish uchun: kichik harf, apostrof turlari bir xil, ortiqcha bo'shliqsiz."""
+
+    text = str(text or "").lower()
+
+    for mark in ("‘", "’", "ʻ", "ʼ", "`", "´"):
+        text = text.replace(mark, "'")
+
+    return " ".join(text.split()).rstrip(".")
+
+# Saytdagi kun belgilari (o'zbekcha) — ruscha tarjimasi; noma'lumi o'zgarishsiz ko'rsatiladi
+HOLIDAY_NAMES_RU = {
+    "dam olish kuni": "Выходной день",
+    "oraliq imtihoni": "Промежуточный экзамен",
+    "yakuniy imtihon": "Итоговый экзамен",
+    "imtihon": "Экзамен",
+    "bayram": "Праздник",
+}
+
+
+def holiday_text(day, lang="uz", when=None, other_lessons=False):
+    """
+    Sayt belgilagan dam olish kuni (1-sayt, ws-day-holiday) matni; belgilanmagan bo'lsa — "".
+    when: None (haftalik), "today" yoki "tomorrow". other_lessons — shu kuni 2-sayt darslari ham bor.
+    """
+
+    holiday = (day or {}).get("holiday")
+
+    if not holiday:
+        return ""
+
+    name = str(holiday.get("name") or DEFAULT_HOLIDAY_NAME).strip().rstrip(".")
+
+    note = str(holiday.get("note") or DEFAULT_HOLIDAY_NOTE).strip().rstrip(".")
+    standard_note = _plain(note) == _plain(DEFAULT_HOLIDAY_NOTE)
+
+    if lang == "ru":
+        title = HOLIDAY_NAMES_RU.get(name.lower(), name)
+        prefix = {"today": "Сегодня — ", "tomorrow": "Завтра — "}.get(when, "")
+        rest = (
+            "На uz.do-kazankiu.ru онлайн-занятий не будет."
+            if other_lessons
+            else "Онлайн-занятий не будет."
+        )
+
+        if not standard_note:
+            # Sayt boshqacha izoh yozgan — o'zi (o'zbekcha) ham ko'rsatiladi, ma'nosi yo'qolmasin
+            rest += f" ({escape(note, quote=False)})"
+
+        return f"⭐ {escape(prefix, quote=False)}{escape(title if not prefix else title[0].lower() + title[1:], quote=False)}. {rest}"
+
+    prefix = {"today": "Bugun — ", "tomorrow": "Ertaga — "}.get(when, "")
+    title = name if not prefix else name[0].lower() + name[1:]
+
+    if other_lessons:
+        note = "uz.do-kazankiu.ru da " + note[0].lower() + note[1:]
+
+    return f"⭐ {escape(prefix, quote=False)}{escape(title, quote=False)}. {escape(note, quote=False)}."
+
+
 def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=True):
 
     labels = LABELS.get(lang, LABELS["uz"])
@@ -640,11 +716,17 @@ def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=T
 
         # Bugungi/ertangi jadvalda kun nomi sarlavhada turadi — takrorlanmaydi
         parts = [f"📅 <b>{day_name}</b>"] if show_day else []
+        holiday = holiday_text(day, lang, other_lessons=bool(day.get("lessons")))
+
+        if holiday and show_day:
+            parts[0] += "\n" + holiday
+        elif holiday:
+            parts.append(holiday)
 
         for lesson in day.get("lessons", []):
             parts.append(format_lesson(lesson, lang, show_status=show_status, now=now))
 
-        if show_day and not day.get("lessons"):
+        if show_day and not day.get("lessons") and not holiday:
             # Haftalik jadvalda darssiz kun bo'sh sarlavha bo'lib qolmasin
             parts[0] += "\n" + (
                 labels["day_off"] if day_index(day.get("day")) == 6 else labels["no_lessons_day"]

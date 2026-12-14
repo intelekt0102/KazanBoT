@@ -138,13 +138,19 @@ def merge_schedules(kiu_days, moodle_days, label_sources=False):
         )
         lessons.sort(key=_sort_key)
 
-        merged.append({
+        merged_day = {
             "day": (kiu_day or moodle_day).get("day", ""),
             "is_today": bool(
                 (kiu_day or {}).get("is_today") or (moodle_day or {}).get("is_today")
             ),
             "lessons": lessons,
-        })
+        }
+
+        # 1-sayt bu kunni «Dam olish kuni» deb belgilagan bo'lsa — belgi saqlanadi
+        if (kiu_day or {}).get("holiday"):
+            merged_day["holiday"] = kiu_day["holiday"]
+
+        merged.append(merged_day)
 
     # Kun nomi tanilmagan (kutilmagan) kunlar yo'qolmasin
     for day in kiu_days or []:

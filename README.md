@@ -102,6 +102,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   📊 Statistika · 👥 Foydalanuvchilar (10 tadan, sahifalab) · ⏳ Kutayotganlar · ⌛ Muddati tugayotganlar (7 kun ichida
   va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (matn, video, rasm yoki fayl izohi bilan; oldin ko'rib, tasdiqlab).
   «🔐 Saytlarga ulanganlar» — kamida bitta saytga ulanganlar ro'yxati, har kim yonida UZ (uz.do-kazankiu.ru) / RU (do-kazankiu.ru).
+- ⭐ 1-sayt hafta kunini «Dam olish kuni» deb belgilasa (`ws-day-holiday`; sayt izohi: jadvalda dars bo'lsa ham o'tkazilmaydi) — o'sha kunning darslari olinmaydi, eslatma bormaydi; bugungi/ertangi/hozirgi/haftalik jadvalda «⭐ Dam olish kuni. Onlayn darslar bo'lmaydi.» (`schedule.holiday_text`). 2-sayt darslari shu kuni ham ko'rsatiladi. Kun nomi saytdan olinadi (masalan, «Oraliq imtihoni» haftasi — haftalik jadval «topilmadi» demaydi, har kun belgilangan holda ko'rsatiladi; ruschasi `HOLIDAY_NAMES_RU`).
   Kartochkada «⏹ Muddatni hozir tugatish» (faol foydalanuvchi; tasdiq bilan) — xato uzaytirilgan muddatni bekor qiladi: holat `expired`, foydalanuvchiga obuna xabari.
   Foydalanuvchi kartochkasi: holat, muddat, ulangan saytlar, til; tugmalar — muddat berish/uzaytirish, bloklash /
   blokdan chiqarish, rad etish (kutayotganlar uchun), 💬 xabar yozish.

@@ -14,6 +14,7 @@ from portal import (
 from schedule import (
     parse_schedule,
     format_schedule,
+    holiday_text,
     format_lesson,
     get_today_schedule,
     get_tomorrow_schedule,
@@ -553,6 +554,15 @@ async def send_schedule_to_user(
             schedule = get_today_schedule(schedule, lang, now=now)
 
         has_lessons = any(day.get("lessons") for day in schedule or [])
+
+        if not today_only and any(day.get("holiday") for day in schedule or []):
+            # Masalan, oraliq imtihoni haftasi: dars yo'q, lekin sayt kunlarni belgilagan — jadval ko'rsatiladi
+            has_lessons = True
+
+        if today_only and not has_lessons and schedule and schedule[0].get("holiday"):
+            # Sayt bugunni «Dam olish kuni» deb belgilagan
+            await status_message.edit_text(holiday_text(schedule[0], lang, "today"))
+            return
 
         if today_only and not has_lessons and now.weekday() == 6:
             # Yakshanba — dam olish kuni
@@ -1999,7 +2009,12 @@ async def send_tomorrow_lessons(message: Message, lang: str):
     tomorrow = now + timedelta(days=1)
 
     if not days or not days[0].get("lessons"):
-        empty = texts["day_off_tomorrow"] if tomorrow.weekday() == 6 else texts["no_tomorrow_lessons"]
+        empty = (
+            holiday_text(days[0], lang, "tomorrow")
+            if days and days[0].get("holiday")
+            else texts["day_off_tomorrow"] if tomorrow.weekday() == 6
+            else texts["no_tomorrow_lessons"]
+        )
         await loading.edit_text(empty + warning)
         return
 
@@ -2084,6 +2099,9 @@ async def send_current_lessons(message: Message, lang: str):
         for _, lesson in shown:
             # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)», «⏳ Boshlanishi kutilmoqda»
             parts.append(format_lesson(lesson, lang, show_status=True, now=now))
+    elif any(day.get("holiday") for day in today) and not any(day.get("lessons") for day in today):
+        # Sayt bugunni «Dam olish kuni» deb belgilagan
+        parts.append(holiday_text(next(day for day in today if day.get("holiday")), lang, "today"))
     elif now.weekday() == 6 and not any(day.get("lessons") for day in today):
         # Yakshanba, bugun dars yo'q — dam olish kuni
         parts.append(texts["day_off_today"])
