@@ -15,6 +15,8 @@ from schedule import (
     parse_schedule,
     format_schedule,
     holiday_text,
+    day_notice,
+    marks_text,
     format_lesson,
     get_today_schedule,
     get_tomorrow_schedule,
@@ -555,18 +557,26 @@ async def send_schedule_to_user(
 
         has_lessons = any(day.get("lessons") for day in schedule or [])
 
-        if not today_only and any(day.get("holiday") for day in schedule or []):
+        if not today_only and any(day.get("holiday") or day.get("marks") for day in schedule or []):
             # Masalan, oraliq imtihoni haftasi: dars yo'q, lekin sayt kunlarni belgilagan — jadval ko'rsatiladi
             has_lessons = True
 
+        notice = day_notice(schedule[0], lang, "today") if today_only and schedule else ""
+
         if today_only and not has_lessons and schedule and schedule[0].get("holiday"):
             # Sayt bugunni «Dam olish kuni» deb belgilagan
-            await status_message.edit_text(holiday_text(schedule[0], lang, "today"))
+            await status_message.edit_text(notice)
             return
 
         if today_only and not has_lessons and now.weekday() == 6:
             # Yakshanba — dam olish kuni
-            await status_message.edit_text(texts["day_off_today"])
+            await status_message.edit_text(f"{notice}\n\n{texts['day_off_today']}" if notice else texts["day_off_today"])
+            return
+
+        if today_only and not has_lessons and notice:
+            # Darslar yo'q, lekin 2-sayt kalendarida kun yozuvi bor («📌 Новый Год …»)
+            empty_today = "📭 Bugun darslaringiz topilmadi." if lang == "uz" else "📭 На сегодня занятий не найдено."
+            await status_message.edit_text(f"{notice}\n\n{empty_today}")
             return
 
         if not has_lessons:
@@ -2009,12 +2019,16 @@ async def send_tomorrow_lessons(message: Message, lang: str):
     tomorrow = now + timedelta(days=1)
 
     if not days or not days[0].get("lessons"):
+        notice = day_notice(days[0], lang, "tomorrow") if days else ""
         empty = (
-            holiday_text(days[0], lang, "tomorrow")
+            notice
             if days and days[0].get("holiday")
             else texts["day_off_tomorrow"] if tomorrow.weekday() == 6
             else texts["no_tomorrow_lessons"]
         )
+
+        if notice and not (days and days[0].get("holiday")):
+            empty = f"{notice}\n\n{empty}"
         await loading.edit_text(empty + warning)
         return
 
@@ -2095,13 +2109,19 @@ async def send_current_lessons(message: Message, lang: str):
 
     parts = [texts["now_title"].format(time=f"{now:%H:%M}")]
 
+    # 2-sayt kalendaridagi bugungi kun yozuvi («📌 Bugun: Новый Год …»); 1-sayt belgisi bo'lsa — pastda
+    today_marks = "\n".join(filter(None, (marks_text(day, lang, "today") for day in today)))
+
+    if today_marks and not any(day.get("holiday") for day in today):
+        parts.append(today_marks)
+
     if shown:
         for _, lesson in shown:
             # Holat birinchi qatorda: «🟢 Davom etmoqda», «🟢 … (taxminan)», «⏳ Boshlanishi kutilmoqda»
             parts.append(format_lesson(lesson, lang, show_status=True, now=now))
     elif any(day.get("holiday") for day in today) and not any(day.get("lessons") for day in today):
         # Sayt bugunni «Dam olish kuni» deb belgilagan
-        parts.append(holiday_text(next(day for day in today if day.get("holiday")), lang, "today"))
+        parts.append(day_notice(next(day for day in today if day.get("holiday")), lang, "today"))
     elif now.weekday() == 6 and not any(day.get("lessons") for day in today):
         # Yakshanba, bugun dars yo'q — dam olish kuni
         parts.append(texts["day_off_today"])

@@ -336,10 +336,17 @@ def _is_holiday_calendar(calendar_id):
     return "#holiday@" in calendar_id or calendar_id.endswith("holiday.calendar.google.com")
 
 
+def lesson_calendars(calendar_ids):
+    """Darslar kalendarlari (bayramlar kalendarisiz)."""
+
+    return [calendar_id for calendar_id in calendar_ids or [] if not _is_holiday_calendar(calendar_id)]
+
+
 def extract_calendar_ids(html):
     """
     Sahifadagi Google Calendar ID'lari (iframe src, havola yoki matn ichidan).
-    Bayramlar kalendari (ru.russian#holiday@...) tashlab yuboriladi.
+    Bayramlar kalendari (ru.russian#holiday@...) ham olinadi — undan faqat kun bo'yi
+    yozuvlar («Новый Год», «Новогодние каникулы») kun izohi sifatida ko'rsatiladi, dars emas.
     """
 
     urls = []
@@ -371,7 +378,7 @@ def extract_calendar_ids(html):
         for candidate in candidates:
             calendar_id = _decode_calendar_id(candidate)
 
-            if calendar_id and not _is_holiday_calendar(calendar_id) and calendar_id not in ids:
+            if calendar_id and calendar_id not in ids:
                 ids.append(calendar_id)
 
     return ids
@@ -441,7 +448,7 @@ def discover_sync(username, password):
 
         schedule_url = schedule_url or page_url
 
-    if not calendar_ids:
+    if not lesson_calendars(calendar_ids):
         raise MoodleCalendarNotFound("Guruh sahifasida Google Calendar topilmadi.")
 
     return {
@@ -642,12 +649,39 @@ def _text(event, name):
 
 # ---------- Takrorlanuvchi darslarni yoyish ----------
 
-def parse_ics(text, window_start, window_end):
+def _all_day_span(event, default_tz):
+    """Kun bo'yi yozuv: (birinchi kun, oxirgi kundan keyingi kun) yoki None (vaqtli yozuv)."""
+
+    params, value = _first(event, "DTSTART")
+    start, all_day = _parse_dt(value, params, default_tz)
+
+    if not all_day:
+        return None
+
+    end = None
+
+    if "DTEND" in event:
+        end_params, end_value = _first(event, "DTEND")
+        end, _ = _parse_dt(end_value, end_params, default_tz)
+
+    if isinstance(end, datetime):
+        end = end.date()
+
+    if not isinstance(end, date) or end <= start:
+        end = start + timedelta(days=1)
+
+    return start, min(end, start + timedelta(days=60))
+
+
+def parse_ics(text, window_start, window_end, holiday=False):
     """
     .ics matnidan [window_start, window_end) oralig'idagi darslar.
     Takrorlanuvchi (RRULE), bekor qilingan (EXDATE / STATUS:CANCELLED) va
-    ko'chirilgan (RECURRENCE-ID) darslar hisobga olinadi. Kun bo'yi (bayram) yozuvlari tashlanadi.
-    Qaytaradi: [{"uid", "start", "end", "title", "teacher"}] (start/end — TZ bo'yicha).
+    ko'chirilgan (RECURRENCE-ID) darslar hisobga olinadi.
+    Kun bo'yi yozuvlar (bayram, kanikul, imtihon) dars EMAS: {"all_day": True, "title": …} bo'lib
+    qaytadi (start/end — kunlarning TZ dagi yarim tuni), bot ularni kun izohi qilib ko'rsatadi.
+    holiday=True — bayramlar kalendari: undan faqat kun bo'yi yozuvlar olinadi.
+    Qaytaradi: [{"uid", "start", "end", "title", "teacher"[, "all_day", "holiday"]}] (TZ bo'yicha).
     Davomatsiz rejim: dars havolalari (Meet, Kontur Talk) o'qilmaydi va saqlanmaydi.
     """
 
@@ -713,6 +747,40 @@ def parse_ics(text, window_start, window_end):
         return start, end
 
     used_overrides = set()
+
+    for event in list(masters):
+        try:
+            span = _all_day_span(event, default_tz)
+        except ValueError:
+            continue
+
+        if span is None:
+            if holiday:
+                masters.remove(event)
+
+            continue
+
+        masters.remove(event)
+
+        if _text(event, "STATUS").upper() == "CANCELLED" or not _text(event, "SUMMARY").strip():
+            continue
+
+        first_day, after_last = span
+        start = datetime.combine(first_day, dtime(0, 0), TZ)
+        end = datetime.combine(after_last, dtime(0, 0), TZ)
+
+        if end <= window_start or start >= window_end:
+            continue
+
+        occurrences.append({
+            "uid": _text(event, "UID"),
+            "start": start,
+            "end": end,
+            "title": " ".join(_text(event, "SUMMARY").split()),
+            "teacher": "",
+            "all_day": True,
+            "holiday": bool(holiday),
+        })
 
     for event in masters:
         try:
@@ -841,7 +909,7 @@ def build_week(events, now=None, week=0, lang="uz", portal_url=None):
     Darslarni bot jadvali formatiga o'giradi (birinchi sayt bilan bir xil tuzilma):
     [{"day", "is_today", "lessons": [{"time", "title", "course", "teacher",
     "lesson_id", "status", "source", "portal_url"}]}].
-    Faqat darsi bor kunlar qaytariladi.
+    Faqat darsi yoki kun bo'yi yozuvi (day["marks"]) bor kunlar qaytariladi.
     """
 
     now = now or datetime.now(TZ)
@@ -851,6 +919,30 @@ def build_week(events, now=None, week=0, lang="uz", portal_url=None):
     days = {}
 
     for event in events or []:
+        if event.get("all_day"):
+            # Kun bo'yi yozuv (bayram, kanikul, imtihon): dars emas — kun izohi («📌 …»)
+            first = event["start"].astimezone(TZ).date()
+            last = event["end"].astimezone(TZ).date()
+
+            for offset in range(7):
+                current = monday + timedelta(days=offset)
+
+                if not first <= current < last:
+                    continue
+
+                day = days.setdefault(offset, {
+                    "day": names[offset],
+                    "is_today": current == now.date(),
+                    "lessons": [],
+                })
+                marks = day.setdefault("marks", [])
+                name = event.get("title") or ""
+
+                if name and all(mark["name"] != name for mark in marks):
+                    marks.append({"name": name, "holiday": bool(event.get("holiday"))})
+
+            continue
+
         start, end = event["start"].astimezone(TZ), event["end"].astimezone(TZ)
         offset = (start.date() - monday).days
 
@@ -906,13 +998,22 @@ def fetch_events_sync(calendar_ids, now=None):
 
     events, errors = [], []
 
+    lessons_ids = lesson_calendars(calendar_ids)
+
     for calendar_id in calendar_ids:
+        holiday = _is_holiday_calendar(calendar_id)
+
         try:
-            events.extend(parse_ics(fetch_ics_sync(calendar_id), window_start, window_end))
+            events.extend(parse_ics(fetch_ics_sync(calendar_id), window_start, window_end, holiday=holiday))
         except MoodleError as error:
+            if holiday:
+                # Bayramlar kalendari ochilmasa — darslar baribir ko'rsatiladi
+                logger.info("do-kazankiu.ru: bayramlar kalendari o'qilmadi: %s", error)
+                continue
+
             errors.append(error)
 
-    if errors and len(errors) == len(calendar_ids):
+    if errors and len(errors) == len(lessons_ids):
         raise errors[0]
 
     events.sort(key=lambda item: item["start"])

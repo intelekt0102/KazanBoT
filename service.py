@@ -150,6 +150,10 @@ def merge_schedules(kiu_days, moodle_days, label_sources=False):
         if (kiu_day or {}).get("holiday"):
             merged_day["holiday"] = kiu_day["holiday"]
 
+        # 2-sayt kalendaridagi kun bo'yi yozuvlar (bayram, kanikul, imtihon)
+        if (moodle_day or {}).get("marks"):
+            merged_day["marks"] = moodle_day["marks"]
+
         merged.append(merged_day)
 
     # Kun nomi tanilmagan (kutilmagan) kunlar yo'qolmasin

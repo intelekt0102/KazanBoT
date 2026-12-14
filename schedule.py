@@ -702,6 +702,40 @@ def holiday_text(day, lang="uz", when=None, other_lessons=False):
     return f"⭐ {escape(prefix, quote=False)}{escape(title, quote=False)}. {escape(note, quote=False)}."
 
 
+MARKS_SITE = "do-kazankiu.ru"
+
+
+def marks_text(day, lang="uz", when=None):
+    """
+    2-sayt kalendaridagi kun bo'yi yozuvlar (bayram, kanikul, imtihon) — har biri alohida qatorda:
+    «📌 Новый Год (do-kazankiu.ru)», «📌 Bugun: Новый Год (do-kazankiu.ru)». Yo'q bo'lsa — "".
+    """
+
+    prefix = {
+        "uz": {"today": "Bugun: ", "tomorrow": "Ertaga: "},
+        "ru": {"today": "Сегодня: ", "tomorrow": "Завтра: "},
+    }.get(lang, {}).get(when, "")
+
+    lines = []
+
+    for mark in (day or {}).get("marks") or []:
+        name = str(mark.get("name") or "").strip()
+
+        if name:
+            lines.append(f"📌 {escape(prefix, quote=False)}{escape(name, quote=False)} ({MARKS_SITE})")
+
+    return "\n".join(lines)
+
+
+def day_notice(day, lang="uz", when=None):
+    """Kun haqida izohlar: 1-sayt belgisi (⭐) va 2-sayt kun bo'yi yozuvlari (📌)."""
+
+    other = bool((day or {}).get("lessons"))
+    parts = [holiday_text(day, lang, when, other_lessons=other), marks_text(day, lang, when)]
+
+    return "\n".join(part for part in parts if part)
+
+
 def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=True):
 
     labels = LABELS.get(lang, LABELS["uz"])
@@ -716,7 +750,7 @@ def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=T
 
         # Bugungi/ertangi jadvalda kun nomi sarlavhada turadi — takrorlanmaydi
         parts = [f"📅 <b>{day_name}</b>"] if show_day else []
-        holiday = holiday_text(day, lang, other_lessons=bool(day.get("lessons")))
+        holiday = day_notice(day, lang)
 
         if holiday and show_day:
             parts[0] += "\n" + holiday
