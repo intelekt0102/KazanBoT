@@ -10,6 +10,7 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+import changes
 import database
 import reach
 from portal import PortalAuthenticationError, get_schedule_url
@@ -662,6 +663,10 @@ async def process_user(bot, target, now):
         if wants_start and cached_ok:
             await send_started_lessons(bot, telegram_id, lang, cached["data"], now)
 
+    # Jadval o'zgargan bo'lsa (dars olib tashlangan / qo'shilgan / vaqti o'zgargan) — xabar
+    if cached_ok:
+        await check_schedule_changes(bot, target, lang, cached, now)
+
     # Jadval qanchalik yangi bo'lishi kerak
     max_age = DAILY_REFRESH_MINUTES
 
@@ -715,6 +720,25 @@ async def process_user(bot, target, now):
         )
 
 
+async def check_schedule_changes(bot, target, lang, cached, now):
+    telegram_id = target["telegram_id"]
+
+    async def send(text, lessons):
+        await _send(bot, telegram_id, text, _sites_keyboard(lessons, lang) if lessons else None)
+
+    try:
+        await changes.check_changes(
+            telegram_id, lang, cached, now,
+            _field(target, "on_site1", False), _field(target, "on_site2", False), send,
+        )
+
+    except (TelegramForbiddenError, asyncio.CancelledError):
+        raise
+
+    except Exception:
+        logger.exception("Jadval o'zgarishini tekshirishda xatolik: %s", telegram_id)
+
+
 # ==========================================
 # ASOSIY SIKL
 # ==========================================
@@ -728,6 +752,7 @@ async def tick(bot):
     if _done_date != now.date():
         _done.clear()
         _open_logged.clear()
+        changes.forget_old(now.date())
         _done_date = now.date()
 
         try:

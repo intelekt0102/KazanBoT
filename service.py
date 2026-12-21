@@ -462,6 +462,9 @@ async def load_cached_schedule(telegram_id, lang="uz"):
     account = await database.get_moodle_account(telegram_id)
 
     if not account:
+        if kiu:
+            kiu = {**kiu, "site_ages": {"kiu": kiu["age_minutes"]}}
+
         return kiu
 
     cached_events = await database.get_moodle_events(telegram_id)
@@ -482,6 +485,8 @@ async def load_cached_schedule(telegram_id, lang="uz"):
             "age_minutes": max(kiu["age_minutes"], moodle_age),
             "same_week": kiu["same_week"],
             "lang": kiu["lang"],
+            # Har bir saytning o'z yoshi (jadval o'zgarishini solishtirish uchun)
+            "site_ages": {"kiu": kiu["age_minutes"], "moodle": moodle_age},
         }
 
     if not cached_events:
@@ -492,6 +497,7 @@ async def load_cached_schedule(telegram_id, lang="uz"):
         "age_minutes": moodle_age,
         "same_week": _same_week(cached_events["fetched_at"], now),
         "lang": "*",
+        "site_ages": {"moodle": moodle_age},
     }
 
 

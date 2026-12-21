@@ -5,7 +5,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Ertangi dars",
         "settings": "⚙️ Sozlamalar",
         "loading": "⏳ Yuklanmoqda...",
-        "connect_first": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet profilingizga ulaning.",
+        "connect_first": "🔐 Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
         "login_intro": "Darslar haqidagi ma’lumotlarni olish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
         "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
@@ -60,6 +60,14 @@ EXTRA_TEXTS = {
         "remind_started": "🔔 <b>Dars boshlandi!</b>",
         "btn_portal": "🌐 Saytdagi jadval",
         "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
+        "change_today": "🔄 <b>Bugungi jadval o‘zgardi</b>",
+        "change_tomorrow": "🔄 <b>Ertangi jadval o‘zgardi</b>",
+        "change_removed": "❌ <b>Olib tashlandi:</b>",
+        "change_added": "🆕 <b>Qo‘shildi:</b>",
+        "change_moved": "🕒 <b>Vaqti o‘zgardi:</b>",
+        "change_holiday": "⭐ Saytda bu kun «{name}» deb belgilandi.",
+        "change_holiday_default": "Dam olish kuni",
+        "change_footer": "<i>Saytdagi jadval o‘zgargani uchun xabar berildi. Aniqlik uchun saytni ham ko‘rib qo‘ying.</i>",
         "generic_error": "⚠️ Xatolik yuz berdi. Iltimos, birozdan keyin qayta urinib ko‘ring.",
         "greeting_unknown": "👋 Assalomu alaykum, {name}!\n\nBotga xush kelibsiz! Quyidagi tugmalardan birini tanlang:",
         "connected_named": "Hurmatli, <b>{name}</b>! Siz shaxsiy profilingizga ulangansiz.",
@@ -156,18 +164,21 @@ EXTRA_TEXTS = {
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
             "• 1 oy — 15 000 so‘m\n"
-            "• 3 oy — 39 000 so‘m (tejamli)\n"
+            "• 3 oy — 39 000 so‘m\n"
             "• 6 oy — 69 000 so‘m\n"
-            "• 1 yil — 119 000 so‘m (eng foydali)\n\n"
+            "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
             "Tilni tanlang / Выберите язык:"
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
+            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
+            "admin muddatingizni uzaytiradi."
         ),
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Foydalanish shartlari</b>\n\n"
             "Botdan foydalanishdan oldin {link} bilan tanishing.\n\n"
+            "<i>Bot norasmiy: u Qozon Islom Universitetiga tegishli emas va universitet nomidan ish yuritmaydi.</i>\n\n"
             "Shartlarga rozi bo‘lsangiz, pastdagi <b>«Ha, roziman»</b> tugmasini bosing. "
             "Shu bilan siz shartlarni qabul qilasiz va universitet ma’lumotlaringiz (login va parolingiz) "
             "faqat xizmat ko‘rsatish uchun ishlatilishiga rozilik bildirasiz."
@@ -254,7 +265,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Занятия на завтра",
         "settings": "⚙️ Настройки",
         "loading": "⏳ Загрузка...",
-        "connect_first": "Сначала подключитесь к своему университетскому профилю через кнопку «🔐 Вход/выход из системы».",
+        "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
         "login_intro": "Чтобы получать информацию о занятиях, необходимо подключиться к вашему личному профилю на сайте uz.do-kazankiu.ru!",
         "need_admin_approval": "Сначала необходимо дождаться одобрения администратора.",
@@ -309,6 +320,14 @@ EXTRA_TEXTS = {
         "remind_started": "🔔 <b>Занятие началось!</b>",
         "btn_portal": "🌐 Расписание на сайте",
         "digest_title": "🌅 <b>Доброе утро! Ваши занятия на сегодня:</b>",
+        "change_today": "🔄 <b>Расписание на сегодня изменилось</b>",
+        "change_tomorrow": "🔄 <b>Расписание на завтра изменилось</b>",
+        "change_removed": "❌ <b>Убрано:</b>",
+        "change_added": "🆕 <b>Добавлено:</b>",
+        "change_moved": "🕒 <b>Изменилось время:</b>",
+        "change_holiday": "⭐ На сайте этот день отмечен как «{name}».",
+        "change_holiday_default": "Выходной день",
+        "change_footer": "<i>Сообщаем, потому что расписание на сайте изменилось. Для точности проверьте и сайт.</i>",
         "generic_error": "⚠️ Произошла ошибка. Пожалуйста, попробуйте ещё раз немного позже.",
         "greeting_unknown": "👋 Здравствуйте, {name}!\n\nДобро пожаловать в бот! Выберите одну из кнопок ниже:",
         "connected_named": "Уважаемый(ая), <b>{name}</b>! Вы подключены к личному профилю.",
@@ -403,18 +422,21 @@ EXTRA_TEXTS = {
             "🎁 Первая неделя — <b>БЕСПЛАТНО!</b>\n\n"
             "💳 Далее стоимость подписки:\n"
             "• 1 месяц — 15 000 сум\n"
-            "• 3 месяца — 39 000 сум (экономно)\n"
+            "• 3 месяца — 39 000 сум\n"
             "• 6 месяцев — 69 000 сум\n"
-            "• 1 год — 119 000 сум (самый выгодный)\n\n"
+            "• 1 год — 119 000 сум (4 месяца в подарок!)\n\n"
             "Tilni tanlang / Выберите язык:"
         ),
         "pending": (
             "⏳ Ваша заявка отправлена администратору. После одобрения начнётся бесплатная неделя.\n\n"
+            "Для оплаты: переведите на карту → отправьте чек через «💬 Связь с админом» → "
+            "администратор продлит доступ."
         ),
         "pay_card": "💳 Карта: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Условия использования</b>\n\n"
             "Перед началом ознакомьтесь с {link}.\n\n"
+            "<i>Бот неофициальный: он не принадлежит Казанскому исламскому университету и не действует от его имени.</i>\n\n"
             "Если вы согласны с условиями, нажмите кнопку <b>«Да, согласен»</b> внизу. "
             "Тем самым вы принимаете условия и соглашаетесь, что ваши университетские данные "
             "(логин и пароль) используются только для оказания услуги."

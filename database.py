@@ -138,6 +138,20 @@ async def connect_db():
             )
         """)
 
+        # Jadval o'zgarishi haqida xabar berish uchun: shu kunning oxirgi marta ko'rilgan darslari
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS schedule_snapshots (
+                telegram_id BIGINT NOT NULL
+                    REFERENCES users(telegram_id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                lang TEXT,
+                sources TEXT,
+                data JSONB NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (telegram_id, day)
+            )
+        """)
+
         # Bot sozlamalari (masalan, /video qo'llanmasining Telegram file_id si)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS bot_settings (
@@ -305,6 +319,7 @@ async def mark_user_left(telegram_id, reason):
             for table in (
                 "student_credentials", "student_schedules",
                 "moodle_accounts", "moodle_schedules", "sent_notifications",
+                "schedule_snapshots",
             ):
                 await conn.execute(f"DELETE FROM {table} WHERE telegram_id = $1", telegram_id)
 
@@ -564,7 +579,11 @@ async def get_notification_targets():
     async with pool.acquire() as conn:
         return await conn.fetch("""
             SELECT u.telegram_id, u.language, u.reminders_enabled,
-                   u.remind_minutes, u.morning_digest, u.start_alerts
+                   u.remind_minutes, u.morning_digest, u.start_alerts,
+                   EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
+                       AS on_site1,
+                   EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)
+                       AS on_site2
             FROM users u
             WHERE u.status = 'approved'
               AND (u.access_until IS NULL OR u.access_until > NOW())
@@ -629,6 +648,40 @@ async def cleanup_notifications(days=7):
             DELETE FROM sent_notifications
             WHERE sent_at < NOW() - make_interval(days => $1)
         """, days)
+        await conn.execute("""
+            DELETE FROM schedule_snapshots WHERE day < CURRENT_DATE - 2
+        """)
+
+
+async def get_schedule_snapshot(telegram_id, day):
+    """Shu kunning oxirgi marta ko'rilgan darslari: {"lang", "sources", "data"} yoki None."""
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT lang, sources, data FROM schedule_snapshots
+            WHERE telegram_id = $1 AND day = $2
+        """, telegram_id, day)
+
+    if not row:
+        return None
+
+    data = row["data"]
+
+    if isinstance(data, str):
+        data = json.loads(data)
+
+    return {"lang": row["lang"], "sources": row["sources"], "data": data}
+
+
+async def save_schedule_snapshot(telegram_id, day, lang, sources, data):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO schedule_snapshots (telegram_id, day, lang, sources, data)
+            VALUES ($1, $2, $3, $4, $5::jsonb)
+            ON CONFLICT (telegram_id, day) DO UPDATE SET
+                lang = EXCLUDED.lang, sources = EXCLUDED.sources,
+                data = EXCLUDED.data, updated_at = NOW()
+        """, telegram_id, day, lang, sources, json.dumps(data, ensure_ascii=False))
 
 
 # ==========================================
@@ -643,6 +696,7 @@ async def delete_student_data(telegram_id):
             for table in (
                 "student_credentials", "student_schedules",
                 "moodle_accounts", "moodle_schedules", "sent_notifications",
+                "schedule_snapshots",
             ):
                 await conn.execute(
                     f"DELETE FROM {table} WHERE telegram_id = $1", telegram_id
