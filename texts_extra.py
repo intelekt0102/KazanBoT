@@ -45,7 +45,7 @@ EXTRA_TEXTS = {
         "set_start": "🟢 Dars boshlanganda",
         "started_title": "🟢 <b>DARS BOSHLANDI!</b>",
         "started_estimated": "<i>≈ Sayt javob bermadi — dars jadvaldagi vaqt bo‘yicha boshlangan deb hisoblandi.</i>",
-        "started_early": "<i>Sayt darsni jadvaldagi vaqtdan oldin ochdi.</i>",
+        "started_early": "<i> Saytda dars ochildi. Ustoz kirganini saytga kirib ko'ring</i>",
         "min_short": "daq",
         "on": "yoqilgan",
         "off": "o‘chirilgan",
