@@ -62,7 +62,7 @@ EXTRA_TEXTS = {
         "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
         "change_today": "🔄 <b>Bugungi jadval o‘zgardi</b>",
         "change_tomorrow": "🔄 <b>Ertangi jadval o‘zgardi</b>",
-        "change_removed": "❌ <b>Olib tashlandi:</b>",
+        "change_removed": "❌ <b>Quyidagi dars olib tashlandi:</b>",
         "change_added": "🆕 <b>Qo‘shildi:</b>",
         "change_moved": "🕒 <b>Vaqti o‘zgardi:</b>",
         "change_holiday": "⭐ Saytda bu kun «{name}» deb belgilandi.",
