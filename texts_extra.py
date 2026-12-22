@@ -156,10 +156,10 @@ EXTRA_TEXTS = {
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
-            "Ushbu bot talabaning dars vaqtlarini aniqlash bo‘yicha vaqtini tejash uchun ishlab chiqilgan:\n"
-            "• Bugungi, ertangi va haftalik dars jadvallari haqida aniq ma'lumot\n"
-            "• Dars boshlangani haqida eslatma\n"
-            "• Dars o‘zgargani haqida eslatma\n\n"
+            "🤖 Ushbu bot talabaning dars vaqtlarini aniqlash bo‘yicha vaqtini tejash uchun ishlab chiqilgan:\n"
+            "<i>• Haftalik dars jadvali haqida aniq ma'lumot</i>\n"
+            "<i>• Dars boshlangani haqida eslatma</i>\n"
+            "<i>• Dars o‘zgargani haqida eslatma</i>\n\n"
             "❗️ Bot <b>pullik!</b>\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
