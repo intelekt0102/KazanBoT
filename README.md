@@ -58,13 +58,15 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   bo'lsa, bot aytilgan vaqtni kutib qayta yuboradi (4 urinish, har biri ko'pi bilan 30 soniya).
 - 🟢 «DARS BOSHLANDI!» xabari (sozlamada o'chirsa bo'ladi, standart — yoqilgan): ostida boshlangan darslar
   ro'yxati (bir vaqtda boshlanganlari — bitta xabarda) va saytdagi jadval tugmalari. Qayerdan biladi:
-  do-kazankiu.ru va uz.do-kazankiu.ru — ikkalasida ham JADVALDAGI VAQTDA (2026-12-25: sayt darsni jadval
-  vaqtida o'zi ochadi, «Onlayn darslar» sahifasidagi teskari sanoq ham shu vaqtgacha). uz.do-kazankiu.ru darsi uchun
-  sayt «dars ochilganmi?» (`ws-lesson-live`) deb faqat ikki marta tekshiriladi: «⏰ N daqiqadan keyin» eslatmasidan
+  do-kazankiu.ru va uz.do-kazankiu.ru — ikkalasida ham jadvaldagi vaqtda.
+  Xabar ustozning videodarsga kirganini tasdiqlamaydi. uz.do-kazankiu.ru darsi uchun
+  sayt «dars ochilganmi?» (`ws-lesson-live`) deb ikki paytda tekshiriladi: «⏰ N daqiqadan keyin» eslatmasidan
   OLDIN — ochilgan bo'lsa eslatmaga «🔓 Saytda dars ochilgan.», ochilmagan bo'lsa hech narsa yozilmaydi; dars
   vaqtidan 3 daqiqa oldin (`PRECHECK_MINUTES`) — ochilgan bo'lsa «DARS BOSHLANDI» ga «🔓 Saytda dars allaqachon
   ochilgan.» (bir nechta darsdan faqat biri ochilgan bo'lsa — «Saytda allaqachon ochilgan: <fan>»). Logga: «1-sayt
-  darsni ochdi: jadvalda 17:30, ochiq topildi 17:27 — 3 daqiqa oldin». Sayt javob bermasa — izohsiz, o'z vaqtida.
+  darsni ochdi: jadvalda 17:30, ochiq topildi 17:27 — 3 daqiqa oldin». Sayt javob bermasa, eslatma izohsiz yuboriladi.
+  Dars hali boshlanmagan bo‘lsa, muvaffaqiyatsiz tekshiruv 60 soniyadan keyin yana bir marta bajarilishi mumkin.
+  Qo‘shimcha tekshiruv alohida xabar yubormaydi.
   Dars vaqtidan 10 daqiqa kech bo'lsa (masalan bot qayta ishga tushganda) xabar yuborilmaydi. Oldindan eslatma
   talabaning sozlamasi bo'yicha har doim keladi. Oldindan eslatma yoqilgan bo'lsa, dars vaqti o'tib ketgan
   «🔔 Dars boshlandi» eslatmasi yuborilmaydi (takror bo'lmasin).
@@ -118,7 +120,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   ro'yxatlarda alohida ko'rinadi. Avvalroq (bu funksiyadan oldin) bloklaganlarni topish: admin panelda «📵 Bloklaganlarni tekshirish» yoki `/checkusers` — har kimga faqat «yozmoqda…» holati yuboriladi (xabar emas). Ustunlar (`users.left_at`, `users.left_reason`) bot ishga tushganda o'zi qo'shiladi.
 - 🎬 `/video` — botdan foydalanish bo'yicha video qo'llanma. Admin `/setvideo` buyrug'idan keyin videoni botga yuboradi (video yoki fayl); Telegram file_id `bot_settings` jadvalida saqlanadi, video GitHub'ga yuklanmaydi. Yangisini yuborsa — almashtiriladi.
 - Admin: `/stats`, `/users` (muddati bilan), `/block ID`, `/extend ID` yoki `/unblock ID` (yangi muddat tanlash), `/broadcast matn`
-- 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / umrbod** ga tasdiqlaydi
+- 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod** ga tasdiqlaydi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da
   ko'rinadi. Tugashidan 1 kun oldin ogohlantiriladi; tugagach holat `expired` bo'ladi (har daqiqada tekshiriladi,
   `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo'lmasa 5614682103752384; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «DARS BOSHLANDI!» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
@@ -147,15 +149,17 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 2. `FERNET_KEY=YANGI_KALIT,ESKI_KALIT` va `FERNET_ROTATE=1` qilib qayta ishga tushiring.
 3. Log'da "qayta shifrlandi" chiqqach, `FERNET_KEY=YANGI_KALIT` va `FERNET_ROTATE` ni olib tashlang.
 
-## Sinov (internetsiz)
+## Yangilanishni tekshirish
+
+Python 3.12 muhitida kutubxonalarni o‘rnatib, testlarni loyiha ildizidan ishga tushiring.
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest discover -v
 ```
-pip install beautifulsoup4 python-dateutil
-python tests/test_schedule.py
-python tests/test_scheduler.py
-python tests/test_portal_http.py
-python tests/test_portal_fallback.py
-python tests/test_main_handlers.py
-python tests/test_concurrency.py
-python tests/test_moodle_portal.py
-python tests/test_changes.py
-```
+
+Testlar haqiqiy bot tokeni, universitet hisobi va PostgreSQL bazasini talab qilmaydi.
+Jadval, hisobga kirish va admin buyruqlari shaxsiy chat uchun mo‘ljallangan.
+Bir yillik obuna kalendar bo‘yicha hisoblanadi. Faol muddat uzaytirilsa, qolgan kunlar saqlanadi.
+Yangi eslatmalar uchun sana, sayt, vaqt va dars identifikatori ishlatiladi. Identifikator bo‘lmasa,
+fan nomi olinadi. Bot avvalgi versiyada yuborilgan eslatma belgilarini ham tekshiradi.

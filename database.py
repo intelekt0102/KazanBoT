@@ -390,15 +390,22 @@ async def users_to_warn(before_seconds):
 
     async with pool.acquire() as conn:
         return await conn.fetch("""
-            UPDATE users
-            SET expiry_warned = TRUE
+            SELECT telegram_id, language, access_period, access_until FROM users
             WHERE status = 'approved'
               AND NOT expiry_warned
               AND access_until IS NOT NULL
               AND access_until > NOW()
               AND access_until <= NOW() + make_interval(secs => $1)
-            RETURNING telegram_id, language, access_period, access_until
         """, float(before_seconds))
+
+
+async def mark_expiry_warned(telegram_id, until):
+    """Xabar yuborilayotganda uzaytirilgan yangi muddatni belgilamaymiz."""
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            UPDATE users SET expiry_warned = TRUE
+            WHERE telegram_id = $1 AND access_until = $2 AND status = 'approved'
+        """, telegram_id, until)
 
 
 async def update_user_status(telegram_id, status):
@@ -593,6 +600,23 @@ async def get_notification_targets():
                   OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)
               )
         """)
+
+
+async def claim_lesson_batch(telegram_id, kind, keys):
+    """Yangi va eski kalit juftliklari. Bitta xabardagi darslarni atomar band qilamiz."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            INSERT INTO sent_notifications (telegram_id, kind, key)
+            SELECT $1, $2, item.new_key
+            FROM unnest($3::text[], $4::text[]) AS item(new_key, old_key)
+            WHERE NOT EXISTS (
+                SELECT 1 FROM sent_notifications old
+                WHERE old.telegram_id = $1 AND old.kind = $2 AND old.key = item.old_key
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING key
+        """, telegram_id, kind, list(keys), list(keys.values()))
+    return {row["key"] for row in rows}
 
 
 async def claim_notification(telegram_id, kind, key):
@@ -916,6 +940,7 @@ async def get_stats():
             SELECT COUNT(*)
             FROM users u
             WHERE u.status = 'approved' AND u.reminders_enabled
+              AND (u.access_until IS NULL OR u.access_until > NOW())
               AND (
                   EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
                   OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)

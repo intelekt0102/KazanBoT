@@ -1,4 +1,3 @@
-import logging
 import re
 from datetime import datetime, timedelta, time as dtime
 from html import escape
@@ -277,7 +276,7 @@ def parse_schedule(page_html):
     if not day_elements and not schedule_container.select_one(".ws-empty"):
         # Sayt «Bu haftaga rejalashtirilgan onlayn dars yo'q» (.ws-empty) demagan, kunlar ham yo'q —
         # sahifa tuzilishi o'zgargan bo'lishi mumkin: admin loglarda ko'rsin
-        logging.getLogger(__name__).warning(
+        raise ValueError(
             "1-sayt jadvalida kunlar (.ws-day) ham, «dars yo'q» belgisi (.ws-empty) ham topilmadi — "
             "sahifa tuzilishi o'zgargan bo'lishi mumkin"
         )
@@ -286,8 +285,8 @@ def parse_schedule(page_html):
 
         day_name_element = day_element.select_one(".ws-day-name")
 
-        if not day_name_element:
-            continue
+        if not day_name_element or not day_name_element.get_text(strip=True):
+            raise ValueError("Jadvalda kun nomi topilmadi.")
 
         # "bugun" belgisini kun nomidan ajratib olamiz
         is_today = "ws-day-today" in day_element.get("class", [])
@@ -399,7 +398,7 @@ def find_next_lesson(schedule, now=None):
         for lesson in day.get("lessons", []):
             start = lesson_start(lesson, date)
 
-            if start is None or start < now - timedelta(minutes=1):
+            if start is None or start <= now or lesson.get("status") == "past":
                 continue
 
             if best is None or start < best[2]:
@@ -543,6 +542,13 @@ def current_lessons(schedule, now=None):
     return result
 
 
+def notification_key(lesson, date):
+    """Vaqti bir xil bo‘lgan turli darslarni ajratish. ID bo‘lmasa nomga tayanamiz."""
+    source = lesson.get("source") or "kiu"
+    identity = lesson.get("lesson_id") or lesson.get("title")
+    return f"{date.isoformat()}|{source}|{lesson.get('time')}|{identity}"
+
+
 def lessons_due(schedule, now, remind_minutes, late_minutes=5):
     """
     Eslatma yuborish kerak bo'lgan bugungi darslar.
@@ -571,7 +577,7 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
                     "lesson": lesson,
                     "start": start,
                     "diff": diff,
-                    "key": f"{date.isoformat()}|{lesson.get('time')}|{lesson.get('title')}"
+                    "key": notification_key(lesson, date)
                 })
 
     result.sort(key=lambda item: item["start"])

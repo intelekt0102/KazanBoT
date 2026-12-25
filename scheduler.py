@@ -21,6 +21,7 @@ from schedule import (
     lessons_due,
     format_lesson,
     lesson_start,
+    notification_key,
     lesson_title_and_teacher,
     EARLY_OPEN_MINUTES,
 )
@@ -31,6 +32,8 @@ from service import (
     has_auth_failure,
     mark_stale,
     refresh_moodle_if_stale,
+    failed_sites,
+    UNI1_LABEL,
 )
 import moodle_portal
 from texts_extra import EXTRA_TEXTS
@@ -83,6 +86,7 @@ _moodle_inflight = {}  # telegram_id -> fonda ketayotgan kalendar yangilash vazi
 _open_logged = set()   # (sana, vaqt, fan) — «sayt darsni N daqiqa oldin ochdi» logi har dars uchun bir marta
 _site_open = {}        # (telegram_id, dars kaliti) -> oxirgi tekshiruvda saytda ochiq edimi (True/False)
 _marks_checked = set() # (telegram_id, dars kaliti, daqiqa) — shu belgida tekshirildi
+_mark_retries = {}  # Birinchi tekshiruv amalga oshmasa, yana bir marta urinamiz.
 _done_date = None
 
 
@@ -275,7 +279,7 @@ async def send_reminder(bot, telegram_id, lang, item):
 
     # 1-sayt: dars saytda ochilganmi (oxirgi tekshiruv bo'yicha; noma'lum bo'lsa — izohsiz)
     if item["diff"] > 0 and not _is_moodle(lesson):
-        opened = _site_open.get((telegram_id, _start_key(lesson, item["start"].date())))
+        opened = _site_open.get((telegram_id, notification_key(lesson, item["start"].date())))
 
         if opened:
             body += "\n\n" + texts["remind_site_open"]
@@ -353,11 +357,11 @@ async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minut
         if marker in _done:
             continue
 
+        claimed = await database.claim_lesson_batch(
+            telegram_id, "lesson", {item["key"]: _legacy_key(item, "lesson")}
+        )
         _done.add(marker)
-
-        if not await database.claim_notification(
-            telegram_id, "lesson", item["key"]
-        ):
+        if not claimed:
             continue
 
         try:
@@ -378,8 +382,11 @@ async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minut
 # «🟢 DARS BOSHLANDI!»
 # ==========================================
 
-def _start_key(lesson, date):
-    return f"{date.isoformat()}|{lesson.get('time')}|{lesson.get('title')}|{lesson.get('source') or 'kiu'}"
+def _legacy_key(item, kind):
+    """Yangilanishdan avval yuborilgan xabarlarni qayta jo‘natmaslik uchun."""
+    lesson = item["lesson"]
+    key = f"{item['start'].date().isoformat()}|{lesson.get('time')}|{lesson.get('title')}"
+    return key if kind == "lesson" else f"{key}|{lesson.get('source') or 'kiu'}"
 
 
 def start_candidates(schedule, now):
@@ -395,13 +402,13 @@ def start_candidates(schedule, now):
         for lesson in day.get("lessons", []):
             start = lesson_start(lesson, date)
 
-            if start is None:
+            if start is None or lesson.get("status") == "past":
                 continue
 
             minutes = (now - start).total_seconds() / 60
 
             if 0 <= minutes <= START_LATE_MINUTES:
-                result.append({"lesson": lesson, "start": start, "key": _start_key(lesson, date)})
+                result.append({"lesson": lesson, "start": start, "key": notification_key(lesson, date)})
 
     result.sort(key=lambda item: item["start"])
 
@@ -436,7 +443,7 @@ async def _fresh_for_start(telegram_id, lang, now, cached_schedule, interval=STA
     _start_checked[telegram_id] = now
 
     try:
-        data, _, _ = await get_student_schedule_data(
+        data, _, stale = await get_student_schedule_data(
             telegram_id, lang, force_refresh=True, timeout_seconds=START_FETCH_TIMEOUT
         )
 
@@ -448,6 +455,10 @@ async def _fresh_for_start(telegram_id, lang, now, cached_schedule, interval=STA
         logger.warning("Dars boshlanishini tekshirib bo'lmadi (sayt javob bermadi). ID: %s", telegram_id)
         return mark_stale(cached_schedule), False
 
+    if stale:
+        failed = failed_sites(telegram_id)
+        if not failed or UNI1_LABEL in failed:
+            return mark_stale(cached_schedule), False
     return data, True
 
 
@@ -470,13 +481,11 @@ async def send_started_lessons(bot, telegram_id, lang, cached_schedule, now):
 
     started = [item for item in pending if has_started(item, now)]
 
-    claimed = []
-
-    for item in started:
-        _done.add((telegram_id, "start", item["key"]))
-
-        if await database.claim_notification(telegram_id, "start", item["key"]):
-            claimed.append(item)
+    by_key = {item["key"]: item for item in started}
+    keys = {key: _legacy_key(item, "start") for key, item in by_key.items()}
+    acquired = await database.claim_lesson_batch(telegram_id, "start", keys)
+    _done.update((telegram_id, "start", key) for key in keys)
+    claimed = [item for key, item in by_key.items() if key in acquired]
 
     if not claimed:
         return schedule
@@ -528,14 +537,14 @@ def _site1_upcoming(schedule, now, within):
 
             start = lesson_start(lesson, date)
 
-            if start is None:
+            if start is None or lesson.get("status") == "past":
                 continue
 
             left = (start - now).total_seconds() / 60
 
             if 0 < left <= within:
                 result.append({"lesson": lesson, "start": start, "left": left,
-                               "key": _start_key(lesson, date)})
+                               "key": notification_key(lesson, date)})
 
     return result
 
@@ -555,7 +564,9 @@ async def check_site_before_lessons(telegram_id, lang, cached_schedule, now, mar
     for item in _site1_upcoming(cached_schedule, now, max(marks)):
         item_marks = [
             mark for mark in marks
-            if item["left"] <= mark and (telegram_id, item["key"], mark) not in _marks_checked
+            if item["left"] <= mark
+            and (telegram_id, item["key"], mark) not in _marks_checked
+            and now >= _mark_retries.get((telegram_id, item["key"], mark), now)
         ]
 
         if item_marks:
@@ -564,11 +575,18 @@ async def check_site_before_lessons(telegram_id, lang, cached_schedule, now, mar
     if not due:
         return cached_schedule
 
-    for item, item_marks in due:
-        for mark in item_marks:
-            _marks_checked.add((telegram_id, item["key"], mark))
-
     fresh, ok = await _fresh_for_start(telegram_id, lang, now, cached_schedule, interval=0)
+
+    for item, item_marks in due:
+        if not ok:
+            _site_open.pop((telegram_id, item["key"]), None)
+        for mark in item_marks:
+            marker = (telegram_id, item["key"], mark)
+            if ok or marker in _mark_retries:
+                _mark_retries.pop(marker, None)
+                _marks_checked.add(marker)
+            else:
+                _mark_retries[marker] = now + timedelta(seconds=60)
 
     if not ok:
         return cached_schedule
@@ -579,6 +597,7 @@ async def check_site_before_lessons(telegram_id, lang, cached_schedule, now, mar
         match = found.get(item["key"])
 
         if match is None:
+            _site_open.pop((telegram_id, item["key"]), None)
             continue
 
         opened = match["lesson"].get("status") == "live"
@@ -717,9 +736,10 @@ async def process_user(bot, target, now):
 
     # 1. Ertalabki jadval
     if digest_pending:
+        acquired = await database.claim_notification(telegram_id, "digest", digest_key)
         _done.add((telegram_id, digest_key))
 
-        if await database.claim_notification(telegram_id, "digest", digest_key):
+        if acquired:
             try:
                 await send_digest(bot, telegram_id, lang, schedule, now)
 
@@ -775,6 +795,7 @@ async def tick(bot):
         _open_logged.clear()
         _site_open.clear()
         _marks_checked.clear()
+        _mark_retries.clear()
         changes.forget_old(now.date())
         _done_date = now.date()
 

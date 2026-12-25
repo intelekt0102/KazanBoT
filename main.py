@@ -174,6 +174,14 @@ class SerialDispatcher(Dispatcher):
         self._user_queue = UserQueue()
 
     async def feed_update(self, bot, update, **kwargs):
+        # Jadval, login va boshqaruv tugmalari faqat shaxsiy suhbatda ishlaydi.
+        callback = update.callback_query
+        message = update.message or (callback.message if callback else None)
+        if message and message.chat.type != "private":
+            if callback:
+                await ack_callback(bot, callback.id)
+            return None
+
         user_id, dedupe_key, callback_id = describe_update(update)
 
         parent_feed = super().feed_update
@@ -404,7 +412,7 @@ def support_keyboard(lang):
 
 
 def approval_keyboard(telegram_id, with_reject=True):
-    """Admin: qancha muddatga ruxsat berish (1 hafta / 1 oy / 3 oy / 6 oy / umrbod) yoki rad etish."""
+    """Admin: qancha muddatga ruxsat berish (1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod) yoki rad etish."""
 
     def button(period, icon="✅"):
         return InlineKeyboardButton(
@@ -415,7 +423,7 @@ def approval_keyboard(telegram_id, with_reject=True):
     rows = [
         [button("1w"), button("1m")],
         [button("3m"), button("6m")],
-        [button("life", "♾")],
+        [button("1y"), button("life", "♾")],
     ]
 
     if with_reject:
@@ -1197,7 +1205,7 @@ async def approve_user_handler(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("grant:"))
 async def grant_access_handler(callback: CallbackQuery):
-    """Admin foydalanuvchiga muddat berdi: 1 hafta / 1 oy / 3 oy / 6 oy / umrbod."""
+    """Admin foydalanuvchiga muddat berdi: 1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod."""
 
     if callback.from_user.id != OWNER_ID:
         await safe_answer(callback, "Bu amal faqat administrator uchun!", show_alert=True)
@@ -2712,7 +2720,7 @@ async def stats_command(message: Message):
         f"🗑 Akkaunti o'chirilganlar: {(stats.get('left') or {}).get('deleted', 0)}\n\n"
         f"🔐 {UNI1_LABEL} ga ulanganlar: {stats['connected']}\n"
         f"🔐 {UNI2_LABEL} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
-        f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
+        f"🔔 Dars oldidan eslatishni yoqqanlar: {stats['with_reminders']}"
     )
 
 
@@ -3589,6 +3597,8 @@ async def check_access_expiry():
             await reach.handle_unreachable(bot, row["telegram_id"], error)
         except Exception:
             logger.warning("Muddat ogohlantirishi yuborilmadi: %s", row["telegram_id"])
+        else:
+            await database.mark_expiry_warned(row["telegram_id"], row["access_until"])
 
         await asyncio.sleep(0.05)
 

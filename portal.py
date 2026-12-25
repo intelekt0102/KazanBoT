@@ -186,7 +186,7 @@ def get_portal_schedule_sync(username, password, lang="uz", week=0):
                     # 6. JADVAL YUKLANISHINI TEKSHIRISH
                     # ==========================================
 
-                    if not wait_for_schedule(page, timeout=15000):
+                    if week or not wait_for_schedule(page, timeout=15000):
 
                         # Jadval sahifasiga qayta o'tamiz
                         page.goto(
