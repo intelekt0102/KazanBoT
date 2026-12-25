@@ -5,7 +5,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Ertangi dars",
         "settings": "⚙️ Sozlamalar",
         "loading": "⏳ Yuklanmoqda...",
-        "connect_first": "🔐 Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
+        "connect_first": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
         "login_intro": "Darslar haqidagi ma’lumotlarni olish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
         "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
@@ -160,10 +160,10 @@ EXTRA_TEXTS = {
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
-            "🤖 Bu bot — vaqtingizni tejash va dars jadvalingizni tezroq bilish uchun shaxsiy yordamchi:\n"
-            "📅 Bugungi, ertangi va haftalik darslar\n"
-            "🟢 «DARS BOSHLANDI!» xabari\n"
-            "⏰ Dars oldidan eslatma va ertalabki jadval\n\n"
+            "🤖 Ushbu bot — vaqtingizni tejash va dars jadvalingizni tezroq bilish uchun shaxsiy yordamchidir:\n"
+            "• Dars holati, dars boshlangani haqida xabar\n"
+            "• Dars oldidan eslatma\n"
+            "• Dars jadvali o‘zgargani haqida ogohlantiruv va hokazo\n\n"
             "❗️ Bot <b>pullik!</b>\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
@@ -175,8 +175,6 @@ EXTRA_TEXTS = {
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
-            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
-            "admin muddatingizni uzaytiradi."
         ),
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
