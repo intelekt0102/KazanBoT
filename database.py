@@ -48,6 +48,12 @@ async def connect_db():
         """)
 
         await conn.execute("""
+            ALTER TABLE student_credentials
+                ADD COLUMN IF NOT EXISTS journal_passes TEXT[],
+                ADD COLUMN IF NOT EXISTS journal_next TIMESTAMPTZ
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS student_schedules (
                 telegram_id BIGINT PRIMARY KEY
                     REFERENCES users(telegram_id) ON DELETE CASCADE,
@@ -390,15 +396,22 @@ async def users_to_warn(before_seconds):
 
     async with pool.acquire() as conn:
         return await conn.fetch("""
-            UPDATE users
-            SET expiry_warned = TRUE
+            SELECT telegram_id, language, access_period, access_until FROM users
             WHERE status = 'approved'
               AND NOT expiry_warned
               AND access_until IS NOT NULL
               AND access_until > NOW()
               AND access_until <= NOW() + make_interval(secs => $1)
-            RETURNING telegram_id, language, access_period, access_until
         """, float(before_seconds))
+
+
+async def mark_expiry_warned(telegram_id, until):
+    """Xabar yuborilayotganda uzaytirilgan yangi muddatni belgilamaymiz."""
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            UPDATE users SET expiry_warned = TRUE
+            WHERE telegram_id = $1 AND access_until = $2 AND status = 'approved'
+        """, telegram_id, until)
 
 
 async def update_user_status(telegram_id, status):
@@ -479,6 +492,7 @@ async def save_student_credentials(
             DO UPDATE SET
                 encrypted_username = EXCLUDED.encrypted_username,
                 encrypted_password = EXCLUDED.encrypted_password,
+                journal_passes = NULL, journal_next = NULL,
                 updated_at = NOW()
         """,
         telegram_id,
@@ -593,6 +607,23 @@ async def get_notification_targets():
                   OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)
               )
         """)
+
+
+async def claim_lesson_batch(telegram_id, kind, keys):
+    """Yangi va eski kalit juftliklari. Bitta xabardagi darslarni atomar band qilamiz."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            INSERT INTO sent_notifications (telegram_id, kind, key)
+            SELECT $1, $2, item.new_key
+            FROM unnest($3::text[], $4::text[]) AS item(new_key, old_key)
+            WHERE NOT EXISTS (
+                SELECT 1 FROM sent_notifications old
+                WHERE old.telegram_id = $1 AND old.kind = $2 AND old.key = item.old_key
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING key
+        """, telegram_id, kind, list(keys), list(keys.values()))
+    return {row["key"] for row in rows}
 
 
 async def claim_notification(telegram_id, kind, key):
@@ -916,6 +947,7 @@ async def get_stats():
             SELECT COUNT(*)
             FROM users u
             WHERE u.status = 'approved' AND u.reminders_enabled
+              AND (u.access_until IS NULL OR u.access_until > NOW())
               AND (
                   EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
                   OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id)
@@ -1113,3 +1145,56 @@ async def rotate_all_credentials():
 
 
 print("database.py yuklandi")
+
+async def journal_enabled(user_id):
+    return bool(await pool.fetchval(
+        "SELECT journal_passes IS NOT NULL FROM student_credentials WHERE telegram_id=$1", user_id
+    ))
+
+
+async def enable_journal(user_id, baseline):
+    return await pool.fetchval("""
+        UPDATE student_credentials SET journal_passes=$2, journal_next=NOW()+interval '1 hour'
+        WHERE telegram_id=$1 RETURNING TRUE
+    """, user_id, baseline)
+
+
+async def disable_journal(user_id):
+    await pool.execute("""
+        UPDATE student_credentials SET journal_passes=NULL, journal_next=NULL WHERE telegram_id=$1
+    """, user_id)
+
+
+async def next_journal():
+    """Only opt-in accounts. Claim one check at a time, even across multiple workers."""
+    return await pool.fetchrow("""
+        WITH due AS (
+            SELECT c.telegram_id, u.language
+            FROM student_credentials c JOIN users u USING (telegram_id)
+            WHERE c.journal_next <= NOW() AND c.journal_passes IS NOT NULL
+              AND u.status='approved' AND (u.access_until IS NULL OR u.access_until>NOW())
+              AND (u.terms_accepted_at IS NOT NULL OR u.telegram_id=$1)
+            ORDER BY c.journal_next LIMIT 1 FOR UPDATE OF c SKIP LOCKED
+        )
+        UPDATE student_credentials c SET journal_next=NOW()+interval '1 hour'
+        FROM due WHERE c.telegram_id=due.telegram_id
+        RETURNING c.telegram_id, due.language, c.journal_passes, c.journal_next
+    """, int(os.getenv("OWNER_ID") or 0))
+
+
+async def journal_current(row):
+    return await pool.fetchval("""
+        SELECT EXISTS (
+            SELECT 1 FROM student_credentials c JOIN users u USING (telegram_id)
+            WHERE c.telegram_id=$1 AND c.journal_next=$2 AND u.status='approved'
+              AND (u.access_until IS NULL OR u.access_until>NOW())
+              AND (u.terms_accepted_at IS NOT NULL OR u.telegram_id=$3)
+        )
+    """, row["telegram_id"], row["journal_next"], int(os.getenv("OWNER_ID") or 0))
+
+
+async def update_journal(row, passes):
+    await pool.execute("""
+        UPDATE student_credentials SET journal_passes=$3
+        WHERE telegram_id=$1 AND journal_next=$2
+    """, row["telegram_id"], row["journal_next"], passes)

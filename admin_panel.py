@@ -121,7 +121,7 @@ def stats_text(stats, uni1_label, uni2_label):
         f"🗑 Akkaunti o'chirilgan: {left.get('deleted', 0)}\n\n"
         f"🔐 {escape(uni1_label)} ga ulanganlar: {stats['connected']}\n"
         f"🔐 {escape(uni2_label)} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
-        f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
+        f"🔔 Dars oldidan eslatishni yoqqanlar: {stats['with_reminders']}"
     )
 
 

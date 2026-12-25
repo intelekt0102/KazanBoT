@@ -29,7 +29,7 @@ Talaba bittasiga yoki ikkalasiga ulanishi mumkin. Ikkalasi ulangan bo'lsa, darsl
 Ikkala sayt **parallel** so'raladi (`asyncio.gather`): kutish vaqti yig'indi emas, eng sekin saytning
 vaqti. Bittasi xato bersa ham ikkinchisining jadvali ko'rsatiladi.
 
-**Davomatsiz rejim.** Bot davomat belgilamaydi va dars havolalarini (Meet, Kontur Talk) bermaydi —
+**Darsga kirish.** Bot davomat belgilamaydi va dars havolalarini (Meet, Kontur Talk) bermaydi —
 ular saytdan o'qilmaydi ham, bazada saqlanmaydi ham. Jadval, eslatma va ertalabki xabar ostida faqat
 «🌐 Saytdagi jadval» tugmasi bo'ladi (har bir universitet uchun o'z sayti). Talaba darsga saytning o'zi
 orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tushuntiradi.
@@ -39,16 +39,23 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (saytdagi jadval tugmasi bilan)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
 - 🔄 Jadval o'zgarishi haqida xabar (`changes.py`): bugungi yoki ertangi kunda dars olib tashlansa, qo'shilsa, vaqti o'zgarsa yoki kun dam olish/imtihon deb belgilansa. Faqat hali boshlanmagan darslar solishtiriladi. Birinchi marta, sayt ulanganda/uzilganda, til almashganda yoki biror saytning saqlangan jadvali 24 soatdan eski bo'lsa xabar yuborilmaydi (yangi holat faqat eslab qolinadi). Eslatmalardan biri yoqilgan talabalarga boradi. 1-sayt eslatmalar tizimida kamida har 6 soatda, 2-sayt har soatda yangilanadi (talaba tugmani bosganda ham).
-- 🚫 Davomat va dars havolalari yo'q: bot faqat jadvalni ko'rsatadi va eslatadi
-- 🗂 Dars ko'rinishi — 3 qator, ortiqcha raqamlarsiz:
-  ```
-  🕒 17:30 — ✓ Tugagan
-  📘 Tajvid amaliy
-  👤 Sultonbek Ustoz • uz.do-kazankiu.ru
-  ```
-  Holatlar: `🟢 Davom etmoqda`, `🟢 Davom etmoqda (taxminan)`, `⏳ Boshlanishi kutilmoqda`,
-  `⏳ Rejalashtirilgan`, `✓ Tugagan`. Holat qoidasi — `schedule.lesson_state` («Hozirgi darslar» bilan bir xil).
-  Ustoz ismi fan sarlavhasidan ajratiladi (1-saytda ham, 2-saytda «Fan, Familiya Ism Otasining ismi» ko'rinishida).
+- 📊 Amaliy darslar monitoringi (`/monitor`) birinchi saytning joriy semestrdagi davomat foizi va
+  majburiy darslar me’yorini ko‘rsatadi. Bu ikki ko‘rsatkich alohida hisoblanadi.
+  Bot jurnalga belgi qo‘ymaydi. Hisobotda qolgan barcha darslarni topshirish kerak bo‘lgan fanlar,
+  me’yorni bajarishga darslar yetmaydigan fanlar va navbatdagi dars sanasi ko‘rsatiladi.
+- 🔔 Jurnal xabarlari dastlab o‘chiq. Talaba ularni hisobotning pastidagi tugma orqali yoqadi.
+  Bot topshirilgan darslarning kodlarini dastlabki ro‘yxat sifatida oladi. Keyin taxminan har soatda
+  O‘zbek platformasini tekshiradi va yangi «O‘tdi» belgilari haqida xabar beradi.
+  Jami son va alohida belgilar mos kelmasa, yangi xabarlar to‘liq ma’lumot kelguncha kutiladi.
+  Eski yozuvlarning sanasi yoki sarlavhasi o‘zgarsa, ular yangi yozuv sifatida ko‘rinishi mumkin.
+  Xabarlar o‘chirilsa, hisob qayta ulansa yoki uzilsa, saqlangan kodlar o‘chadi.
+  Muddati tugagan va bloklangan hisoblar tekshirilmaydi.
+- PostgreSQL bazasida bot ishga tushganda `student_credentials` jadvaliga avtomatik ravishda
+  `journal_passes TEXT[]` va `journal_next TIMESTAMPTZ` qo‘shiladi. Ikkalasi ham avvaliga NULL.
+  Jurnal sahifasi, dars baholari matni va semestr foizi bazaga yozilmaydi.
+- Jadvalda har bir dars alohida iqtibos blokida chiqadi. Boshlanish vaqtlari teng yoki berilgan
+  vaqt oralig‘i boshqa darsning boshlanishini qoplasa, bot vaqtlar kesishishini ko‘rsatadi.
+  Darsning tugash vaqti ko‘rsatilmaganida taxminiy davomiylikdan kesishish hisoblanmaydi.
 - 💬 «Admin bilan aloqa» (`/support`): foydalanuvchi suhbat rejimiga o'tadi, yozgan matni va rasmlari
   adminga (OWNER_ID) ism, @username va ID bilan keladi. Admin xabarga «Reply» qiladi yoki «↩️ Javob berish»
   tugmasini bosadi — javob foydalanuvchiga uning tilida boradi. Faqat matn va rasm (rasm-fayl ham);
@@ -56,34 +63,26 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   jadvalida (60 kundan keyin tozalanadi), shuning uchun bot qayta ishga tushsa ham «Reply» ishlaydi.
   Bir vaqtda ko'p yozilsa: «Reply» har doim tugma bilan tanlangan foydalanuvchidan ustun; Telegram cheklovi (429)
   bo'lsa, bot aytilgan vaqtni kutib qayta yuboradi (4 urinish, har biri ko'pi bilan 30 soniya).
-- 🟢 «DARS BOSHLANDI!» xabari (sozlamada o'chirsa bo'ladi, standart — yoqilgan): ostida boshlangan darslar
+- 🟢 «Dars vaqti boshlandi» xabari (sozlamada o'chirsa bo'ladi, standart — yoqilgan): ostida boshlangan darslar
   ro'yxati (bir vaqtda boshlanganlari — bitta xabarda) va saytdagi jadval tugmalari. Qayerdan biladi:
-  do-kazankiu.ru va uz.do-kazankiu.ru — ikkalasida ham JADVALDAGI VAQTDA (2026-12-25: sayt darsni jadval
-  vaqtida o'zi ochadi, «Onlayn darslar» sahifasidagi teskari sanoq ham shu vaqtgacha). uz.do-kazankiu.ru darsi uchun
-  sayt «dars ochilganmi?» (`ws-lesson-live`) deb faqat ikki marta tekshiriladi: «⏰ N daqiqadan keyin» eslatmasidan
+  do-kazankiu.ru va uz.do-kazankiu.ru — ikkalasida ham jadvaldagi vaqtda.
+  Xabar ustozning videodarsga kirganini tasdiqlamaydi. uz.do-kazankiu.ru darsi uchun
+  sayt «dars ochilganmi?» (`ws-lesson-live`) deb ikki paytda tekshiriladi: «⏰ N daqiqadan keyin» eslatmasidan
   OLDIN — ochilgan bo'lsa eslatmaga «🔓 Saytda dars ochilgan.», ochilmagan bo'lsa hech narsa yozilmaydi; dars
-  vaqtidan 3 daqiqa oldin (`PRECHECK_MINUTES`) — ochilgan bo'lsa «DARS BOSHLANDI» ga «🔓 Saytda dars allaqachon
+  vaqtidan 3 daqiqa oldin (`PRECHECK_MINUTES`) — ochilgan bo'lsa «Dars vaqti boshlandi» ga «🔓 Saytda dars allaqachon
   ochilgan.» (bir nechta darsdan faqat biri ochilgan bo'lsa — «Saytda allaqachon ochilgan: <fan>»). Logga: «1-sayt
-  darsni ochdi: jadvalda 17:30, ochiq topildi 17:27 — 3 daqiqa oldin». Sayt javob bermasa — izohsiz, o'z vaqtida.
+  darsni ochdi: jadvalda 17:30, ochiq topildi 17:27 — 3 daqiqa oldin». Sayt javob bermasa, eslatma izohsiz yuboriladi.
+  Dars hali boshlanmagan bo‘lsa, muvaffaqiyatsiz tekshiruv 60 soniyadan keyin yana bir marta bajarilishi mumkin.
+  Qo‘shimcha tekshiruv alohida xabar yubormaydi.
   Dars vaqtidan 10 daqiqa kech bo'lsa (masalan bot qayta ishga tushganda) xabar yuborilmaydi. Oldindan eslatma
   talabaning sozlamasi bo'yicha har doim keladi. Oldindan eslatma yoqilgan bo'lsa, dars vaqti o'tib ketgan
   «🔔 Dars boshlandi» eslatmasi yuborilmaydi (takror bo'lmasin).
-  «Bugungi darslar» / «Hozirgi darslar»: sayt darsni jadval vaqtidan oldin ochgan bo'lsa — «🟢 Saytda dars ochilgan»
-  (dars hali boshlanmagan; faqat shunday darslar bo'lsa sarlavha «⏳ Tez orada boshlanadigan darslar»), vaqt kelgach —
-  «🟢 Davom etmoqda».
-- 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
-  Darslar ustma-ust tushishi mumkin (oldingisi tugamay keyingisi boshlanadi), shuning uchun bir vaqtda bir nechta
-  dars ko'rsatilishi mumkin. 2-saytda kalendardagi aniq boshlanish-tugash vaqti ishlatiladi. 1-saytda (yangi
-  ma'lumot) saytning `ws-lesson-live` belgisi hal qiladi: boshlanish vaqti kelgan va sayt «davom etmoqda» desa —
-  davom etmoqda (80 daqiqadan oshsa izoh bilan), lekin boshlanganidan ko'pi bilan 2 soat 45 daqiqa
-  (`MAX_LESSON_MINUTES`; sayt «o'tib ketgan»ni kechikib qo'yadi); «o'tib ketgan» yoki hali ochilmagan dars
-  ko'rsatilmaydi.
-  Sayt 10 soniyada (`NOW_TIMEOUT_SECONDS`) javob bermasa, kutmasdan oxirgi saqlangan jadval olinadi (so'rov
-  fonda davom etib, keshni yangilaydi): har bir dars boshlanganidan 80 daqiqa ichida «taxminiy», 80 daqiqadan
-  2 soat 45 daqiqagacha «ehtimol davom etmoqda». Vaqti kelgan, lekin sayt hali ochmagan dars (1 soatgacha) «⏳ Boshlanishi kutilmoqda» bo'lib
-  ko'rsatiladi (bot keyingi darsga sakrab ketmaydi). «Bugungi darslar» ham 1-sayt darsi boshlanayotgan / davom
-  etayotgan paytda saytni 10 soniya chegarasi bilan qayta tekshiradi. Ogohlantirishda qaysi sayt javob bermagani yoziladi. Hozir dars bo'lmasa —
-  bugungi keyingi dars va unga qancha qolgani.
+- `/now` va `/today` bir xil qoida bilan ishlaydi. Birinchi saytda kirish 30 daqiqa oldin ochilsa,
+  bot «Saytda dars ochilgan» deb ko‘rsatadi. Kirish tugmasi ustozning darsda ekanini tasdiqlamaydi.
+  Dars vaqti kelganda «Jadval bo‘yicha davom etmoqda» yozuvi chiqadi. Sayt hali yopmagan oddiy
+  dars uchun 60 daqiqadan, «2 ta dars ketma-ket» uchun 120 daqiqadan so‘ng «Dars tugagan bo‘lishi mumkin»
+  chiqadi. Bu chegaralar faqat yozuvga ta’sir qiladi. 80 daqiqalik taxmin va 165 daqiqalik
+  yakuniy chegara saqlangan. Moodle darslari uchun kalendar vaqtlari ishlatiladi.
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi. HTTP hamma uchun
   30 daqiqaga faqat 10 daqiqa ichida 3 marta «HTTP o'xshamadi, Chromium ishladi» bo'lsa o'chiriladi
   (bitta tasodifiy xato hammani sekin Chromium'ga o'tkazmaydi)
@@ -118,10 +117,10 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   ro'yxatlarda alohida ko'rinadi. Avvalroq (bu funksiyadan oldin) bloklaganlarni topish: admin panelda «📵 Bloklaganlarni tekshirish» yoki `/checkusers` — har kimga faqat «yozmoqda…» holati yuboriladi (xabar emas). Ustunlar (`users.left_at`, `users.left_reason`) bot ishga tushganda o'zi qo'shiladi.
 - 🎬 `/video` — botdan foydalanish bo'yicha video qo'llanma. Admin `/setvideo` buyrug'idan keyin videoni botga yuboradi (video yoki fayl); Telegram file_id `bot_settings` jadvalida saqlanadi, video GitHub'ga yuklanmaydi. Yangisini yuborsa — almashtiriladi.
 - Admin: `/stats`, `/users` (muddati bilan), `/block ID`, `/extend ID` yoki `/unblock ID` (yangi muddat tanlash), `/broadcast matn`
-- 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / umrbod** ga tasdiqlaydi
+- 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod** ga tasdiqlaydi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da
   ko'rinadi. Tugashidan 1 kun oldin ogohlantiriladi; tugagach holat `expired` bo'ladi (har daqiqada tekshiriladi,
-  `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo'lmasa 5614682103752384; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «DARS BOSHLANDI!» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
+  `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo'lmasa 5614682103752384; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «Dars vaqti boshlandi» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
   Muddati tugamagan foydalanuvchiga uzaytirilsa — joriy tugash vaqtidan qo'shiladi. Avval tasdiqlanganlar — umrbod.
 
 ## Muhit o'zgaruvchilari (Railway Variables)
@@ -147,15 +146,17 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 2. `FERNET_KEY=YANGI_KALIT,ESKI_KALIT` va `FERNET_ROTATE=1` qilib qayta ishga tushiring.
 3. Log'da "qayta shifrlandi" chiqqach, `FERNET_KEY=YANGI_KALIT` va `FERNET_ROTATE` ni olib tashlang.
 
-## Sinov (internetsiz)
+## Yangilanishni tekshirish
+
+Python 3.12 muhitida kutubxonalarni o‘rnatib, testlarni loyiha ildizidan ishga tushiring.
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest discover -v
 ```
-pip install beautifulsoup4 python-dateutil
-python tests/test_schedule.py
-python tests/test_scheduler.py
-python tests/test_portal_http.py
-python tests/test_portal_fallback.py
-python tests/test_main_handlers.py
-python tests/test_concurrency.py
-python tests/test_moodle_portal.py
-python tests/test_changes.py
-```
+
+Testlar haqiqiy bot tokeni, universitet hisobi va PostgreSQL bazasini talab qilmaydi.
+Jadval, hisobga kirish va admin buyruqlari shaxsiy chat uchun mo‘ljallangan.
+Bir yillik obuna kalendar bo‘yicha hisoblanadi. Faol muddat uzaytirilsa, qolgan kunlar saqlanadi.
+Yangi eslatmalar uchun sana, sayt, vaqt va dars identifikatori ishlatiladi. Identifikator bo‘lmasa,
+fan nomi olinadi. Bot avvalgi versiyada yuborilgan eslatma belgilarini ham tekshiradi.

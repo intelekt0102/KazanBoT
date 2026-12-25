@@ -13,7 +13,7 @@ from portal import (
 )
 from schedule import (
     parse_schedule,
-    format_schedule,
+    schedule_blocks, message_pages,
     holiday_text,
     day_notice,
     marks_text,
@@ -43,6 +43,7 @@ from portal import get_schedule_url
 from scheduler import reminder_loop
 from texts_extra import EXTRA_TEXTS
 import support
+import monitoring
 import access
 import admin_panel
 
@@ -174,6 +175,14 @@ class SerialDispatcher(Dispatcher):
         self._user_queue = UserQueue()
 
     async def feed_update(self, bot, update, **kwargs):
+        # Jadval, login va boshqaruv tugmalari faqat shaxsiy suhbatda ishlaydi.
+        callback = update.callback_query
+        message = update.message or (callback.message if callback else None)
+        if message and message.chat.type != "private":
+            if callback:
+                await ack_callback(bot, callback.id)
+            return None
+
         user_id, dedupe_key, callback_id = describe_update(update)
 
         parent_feed = super().feed_update
@@ -313,6 +322,7 @@ LANGUAGES = {
 
 for _lang, _texts in EXTRA_TEXTS.items():
     LANGUAGES[_lang].update(_texts)
+    LANGUAGES[_lang]["monitor"] = monitoring.LABELS[_lang]["button"]
 
 # Muddati tugaganlarga xabar: obuna uchun karta (Railway'da PAYMENT_CARD bo'lsa — o'sha)
 EXPIRED_CARD = PAYMENT_CARD or "5614682103752384"
@@ -328,7 +338,7 @@ START_FIRST_TEXT = (
 
 # Asosiy menyudagi hamma tugma nomlari (ikkala tilda)
 MENU_BUTTON_KEYS = (
-    "today", "now", "tomorrow", "weekly", "refresh",
+    "today", "now", "tomorrow", "weekly", "refresh", "monitor",
     "settings", "connect", "help", "change_language", "support",
 )
 
@@ -375,6 +385,7 @@ def main_keyboard(lang, user_id=None):
                 KeyboardButton(text=texts["tomorrow"]),
                 KeyboardButton(text=texts["weekly"])
             ],
+            [KeyboardButton(text=texts["monitor"])],
             [
                 KeyboardButton(text=texts["settings"]),
                 KeyboardButton(text=texts["refresh"])
@@ -404,7 +415,7 @@ def support_keyboard(lang):
 
 
 def approval_keyboard(telegram_id, with_reject=True):
-    """Admin: qancha muddatga ruxsat berish (1 hafta / 1 oy / 3 oy / 6 oy / umrbod) yoki rad etish."""
+    """Admin: qancha muddatga ruxsat berish (1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod) yoki rad etish."""
 
     def button(period, icon="✅"):
         return InlineKeyboardButton(
@@ -415,7 +426,7 @@ def approval_keyboard(telegram_id, with_reject=True):
     rows = [
         [button("1w"), button("1m")],
         [button("3m"), button("6m")],
-        [button("life", "♾")],
+        [button("1y"), button("life", "♾")],
     ]
 
     if with_reject:
@@ -593,27 +604,12 @@ async def send_schedule_to_user(
             await status_message.edit_text(result_text)
             return
 
-        # Kunlarni Telegram chegarasidan (4096 belgi) oshirmay, birlashtirib yuboramiz
-        chunks, current = [], ""
-
-        for day in schedule:
-            day_text = format_schedule([day], lang, show_status=today_only, show_day=not today_only)
-
-            if current and len(current) + len(day_text) > 3500:
-                chunks.append(current)
-                current = ""
-
-            current = f"{current}\n\n{day_text}" if current else day_text
-
-        if current:
-            chunks.append(current)
-
-        # Bugungi jadval sarlavhasi kun va sana bilan: «📅 Bugungi darslar (Juma: 04.12.2026)»
-        if today_only and chunks:
-            title = texts["today_title"].format(
-                date=day_with_date(now, lang)
-            )
-            chunks[0] = f"{title}\n\n{chunks[0]}"
+        blocks = schedule_blocks(schedule, lang, show_status=today_only, now=now, show_day=not today_only)
+        if today_only:
+            blocks.insert(0, texts["today_title"].format(date=day_with_date(now, lang)))
+        else:
+            blocks.insert(0, texts["week_title"])
+        chunks = message_pages(blocks)
 
         keyboard = site_keyboard(schedule, lang)
 
@@ -1197,7 +1193,7 @@ async def approve_user_handler(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("grant:"))
 async def grant_access_handler(callback: CallbackQuery):
-    """Admin foydalanuvchiga muddat berdi: 1 hafta / 1 oy / 3 oy / 6 oy / umrbod."""
+    """Admin foydalanuvchiga muddat berdi: 1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod."""
 
     if callback.from_user.id != OWNER_ID:
         await safe_answer(callback, "Bu amal faqat administrator uchun!", show_alert=True)
@@ -2036,11 +2032,12 @@ async def send_tomorrow_lessons(message: Message, lang: str):
 
     # Har bir sayt uchun «Saytdagi jadval» tugmasi (bugungi/haftalik jadvaldagidek).
     # Yakshanba kuni ertangi dars keyingi haftada — 1-sayt tugmasi keyingi hafta sahifasini ochadi.
-    await loading.edit_text(
-        f"{title}\n\n{format_schedule(days, lang, show_day=False)}{warning}",
-        reply_markup=site_keyboard(days, lang, week=1 if now.weekday() == 6 else 0),
-        disable_web_page_preview=True
-    )
+    pages = message_pages([title, *schedule_blocks(days, lang, show_day=False), warning.strip()])
+    keyboard = site_keyboard(days, lang, week=1 if now.weekday() == 6 else 0)
+    for index, page in enumerate(pages):
+        send = message.answer if index else loading.edit_text
+        await send(page, reply_markup=keyboard if index == len(pages)-1 else None,
+                   disable_web_page_preview=True)
 
 
 # Ikkala sayt shundan yangiroq olingan bo'lsa, qayta tekshirilmaydi (tugma ketma-ket bosilsa
@@ -2147,11 +2144,10 @@ async def send_current_lessons(message: Message, lang: str):
         sites = service_failed_sites(user_id) or [UNI1_LABEL]
         parts.append(texts["now_stale"].format(sites=", ".join(sites)))
 
-    await message.answer(
-        "\n\n".join(parts),
-        reply_markup=site_keyboard(today, lang),
-        disable_web_page_preview=True,
-    )
+    pages = message_pages(parts)
+    for index, page in enumerate(pages):
+        await message.answer(page, reply_markup=site_keyboard(today, lang) if index == len(pages)-1 else None,
+                             disable_web_page_preview=True)
 
     try:
         await status_message.delete()
@@ -2349,6 +2345,33 @@ async def settings_callback(callback: CallbackQuery):
 
 
 # ---------- Buyruqlar (menyudagi tugmalarning o'rniga ham ishlaydi) ----------
+
+@dp.message(Command("monitor"))
+async def monitor_command(message: Message, state: FSMContext):
+    lang = await get_approved_lang(message)
+    if lang:
+        await leave_flow(message, state, lang)
+        await monitoring.show(message, message.from_user.id, lang)
+
+
+@dp.callback_query(F.data.in_({"journal:enable", "journal:disable", "journal:refresh"}))
+async def monitor_callback(callback: CallbackQuery):
+    uid = callback.from_user.id
+    user = await database.get_user(uid)
+    lang = "ru" if user and user.get("language") == "ru" else "uz"
+    labels = monitoring.LABELS[lang]
+    action = callback.data.split(":")[1]
+    if action == "disable":
+        await database.disable_journal(uid)
+        await safe_answer(callback, labels["off"], show_alert=True)
+        await callback.message.edit_text(labels["off"], reply_markup=monitoring.keyboard(lang, False, False))
+        return
+    if uid != OWNER_ID and (effective_status(user) != "approved" or not user.get("terms_accepted_at")):
+        await safe_answer(callback, labels["denied"], show_alert=True)
+        return
+    await safe_answer(callback)
+    await monitoring.show(callback.message, uid, lang, "reload" if action == "refresh" else action)
+
 
 @dp.message(Command("today"))
 async def today_command(message: Message, state: FSMContext):
@@ -2712,7 +2735,7 @@ async def stats_command(message: Message):
         f"🗑 Akkaunti o'chirilganlar: {(stats.get('left') or {}).get('deleted', 0)}\n\n"
         f"🔐 {UNI1_LABEL} ga ulanganlar: {stats['connected']}\n"
         f"🔐 {UNI2_LABEL} ga ulanganlar: {stats.get('connected_moodle', 0)}\n"
-        f"🔔 Eslatma yoqqanlar: {stats['with_reminders']}"
+        f"🔔 Dars oldidan eslatishni yoqqanlar: {stats['with_reminders']}"
     )
 
 
@@ -3022,6 +3045,9 @@ async def menu_button_handler(message: Message, state: FSMContext):
             lang,
             today_only=True
         )
+
+    elif message.text == texts["monitor"]:
+        await monitoring.show(message, user_id, lang)
 
     elif message.text == texts["weekly"]:
         await send_schedule_to_user(
@@ -3589,6 +3615,8 @@ async def check_access_expiry():
             await reach.handle_unreachable(bot, row["telegram_id"], error)
         except Exception:
             logger.warning("Muddat ogohlantirishi yuborilmadi: %s", row["telegram_id"])
+        else:
+            await database.mark_expiry_warned(row["telegram_id"], row["access_until"])
 
         await asyncio.sleep(0.05)
 
@@ -3646,6 +3674,7 @@ async def main():
         BotCommand(command="now", description="Hozir davom etayotgan darslar"),
         BotCommand(command="today", description="Bugungi darslar"),
         BotCommand(command="tomorrow", description="Ertangi darslar"),
+        BotCommand(command="monitor", description="Amaliy darslar monitoringi"),
         BotCommand(command="week", description="Haftalik jadval"),
         BotCommand(command="settings", description="Eslatma sozlamalari"),
         BotCommand(command="connect", description="Tizimga kirish/chiqish"),
@@ -3659,6 +3688,7 @@ async def main():
 
     reminder_task = asyncio.create_task(reminder_loop(bot))
     access_task = asyncio.create_task(access_loop())
+    journal_task = asyncio.create_task(monitoring.journal_loop(bot))
 
     try:
         logger.info("Telegram bot polling boshlandi.")
@@ -3669,10 +3699,8 @@ async def main():
         reminder_task.cancel()
         access_task.cancel()
 
-        try:
-            await reminder_task
-        except asyncio.CancelledError:
-            pass
+        journal_task.cancel()
+        await asyncio.gather(reminder_task, access_task, journal_task, return_exceptions=True)
 
         await database.close_db()
         await bot.session.close()

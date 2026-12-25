@@ -1,9 +1,9 @@
 """
 Foydalanish muddati: admin har bir foydalanuvchini ma'lum muddatga tasdiqlaydi
-(1 hafta, 1 oy, 3 oy, 6 oy yoki umrbod). Muddat tugagach foydalanuvchi holati «expired» bo'ladi
+(1 hafta, 1 oy, 3 oy, 6 oy, 1 yil yoki umrbod). Muddat tugagach foydalanuvchi holati «expired» bo'ladi
 va bot undan foydalanib bo'lmaydi (admin muddatni uzaytirmaguncha).
 
-Bazada: users.access_until (NULL — umrbod), users.access_period («1w», «1m», «3m», «6m», «life»).
+Bazada: users.access_until (NULL — umrbod), users.access_period («1w», «1m», «3m», «6m», «1y», «life»).
 Avval tasdiqlangan foydalanuvchilarda access_until NULL — ular umrbod qoladi.
 """
 
@@ -15,18 +15,19 @@ from dateutil.relativedelta import relativedelta
 TZ = ZoneInfo("Asia/Tashkent")
 
 # Tartib — admin tugmalaridagi tartib
-PERIODS = ("1w", "1m", "3m", "6m", "life")
+PERIODS = ("1w", "1m", "3m", "6m", "1y", "life")
 
 _DELTAS = {
     "1w": timedelta(days=7),
     "1m": relativedelta(months=1),
     "3m": relativedelta(months=3),
     "6m": relativedelta(months=6),
+    "1y": relativedelta(years=1),
 }
 
 PERIOD_LABELS = {
-    "uz": {"1w": "1 hafta", "1m": "1 oy", "3m": "3 oy", "6m": "6 oy", "life": "umrbod"},
-    "ru": {"1w": "1 неделя", "1m": "1 месяц", "3m": "3 месяца", "6m": "6 месяцев", "life": "бессрочно"},
+    "uz": {"1w": "1 hafta", "1m": "1 oy", "3m": "3 oy", "6m": "6 oy", "1y": "1 yil", "life": "umrbod"},
+    "ru": {"1w": "1 неделя", "1m": "1 месяц", "3m": "3 месяца", "6m": "6 месяцев", "1y": "1 год", "life": "бессрочно"},
 }
 
 # Muddat tugashidan qancha oldin ogohlantiriladi
