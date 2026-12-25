@@ -35,12 +35,12 @@ EXTRA_TEXTS = {
         "settings_title": "⚙️ <b>Sozlamalar</b>",
         "settings_text": (
             "⚙️ <b>Sozlamalar</b>\n\n"
-            "🔔 Eslatmalar: <b>{rem}</b>\n"
+            "🔔 Dars oldidan eslatish: <b>{rem}</b>\n"
             "⏱ Dars boshlanishidan <b>{min} daqiqa</b> oldin eslataman\n"
             "🌅 Ertalabki jadval (07:00): <b>{dig}</b>\n"
             "🟢 Dars boshlanganda xabar: <b>{start}</b>"
         ),
-        "set_reminders": "🔔 Eslatmalar",
+        "set_reminders": "🔔 Dars oldidan eslatish",
         "set_digest": "🌅 Ertalabki jadval",
         "set_start": "🟢 Dars boshlanganda",
         "started_title": "🟢 <b>DARS BOSHLANDI!</b>",
