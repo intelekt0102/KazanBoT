@@ -1198,3 +1198,11 @@ async def update_journal(row, passes):
         UPDATE student_credentials SET journal_passes=$3
         WHERE telegram_id=$1 AND journal_next=$2
     """, row["telegram_id"], row["journal_next"], passes)
+
+
+async def postpone_journal(row):
+    """Login xato bo'lsa, keyingi jurnal tekshiruvini 24 soatga qoldiradi."""
+    await pool.execute("""
+        UPDATE student_credentials SET journal_next=NOW()+interval '24 hours'
+        WHERE telegram_id=$1 AND journal_next=$2
+    """, row["telegram_id"], row["journal_next"])

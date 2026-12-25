@@ -80,7 +80,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - `/now` va `/today` bir xil qoida bilan ishlaydi. Birinchi saytda kirish 30 daqiqa oldin ochilsa,
   bot «Saytda dars ochilgan» deb ko‘rsatadi. Kirish tugmasi ustozning darsda ekanini tasdiqlamaydi.
   Dars vaqti kelganda «Jadval bo‘yicha davom etmoqda» yozuvi chiqadi. Sayt hali yopmagan oddiy
-  dars uchun 60 daqiqadan, «2 ta dars ketma-ket» uchun 120 daqiqadan so‘ng «Dars tugagan bo‘lishi mumkin»
+  dars uchun 75 daqiqadan, «2 ta dars ketma-ket» uchun 150 daqiqadan so‘ng «Dars tugagan bo‘lishi mumkin»
   chiqadi. Bu chegaralar faqat yozuvga ta’sir qiladi. 80 daqiqalik taxmin va 165 daqiqalik
   yakuniy chegara saqlangan. Moodle darslari uchun kalendar vaqtlari ishlatiladi.
 - ⚡ Brauzersiz tez kirish (HTTP); ishlamasa Chromium (Playwright) zaxira sifatida ishlaydi. HTTP hamma uchun

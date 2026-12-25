@@ -308,6 +308,10 @@ async def journal_loop(bot):
                     await check_journal(bot, row)
                 except TelegramForbiddenError as error:
                     await reach.handle_unreachable(bot, row["telegram_id"], error)
+                except portal.PortalAuthenticationError:
+                    # Login yoki parol noto'g'ri: saytga har soatda xato parol bilan kirmaymiz.
+                    await database.postpone_journal(row)
+                    logger.info("Jurnal: login xato, tekshiruv 24 soatga qoldirildi.")
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - keep the worker alive without logging private payloads.

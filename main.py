@@ -1742,12 +1742,9 @@ async def receive_password_handler(
 
         # 2. HTML ichidan jadvalni ajratib olamiz
         try:
+            # Darssiz haftada (.ws-empty) ro'yxat bo'sh bo'ladi — bu xato emas, hisob baribir ulanadi.
+            # Sahifa tuzilishi notanish bo'lsa, parse_schedule o'zi ValueError beradi.
             schedule = parse_schedule(page_html)
-
-            if not schedule:
-                raise ValueError(
-                    "Jadval HTML ichida kunlar topilmadi."
-                )
 
         except ValueError:
             logger.exception(

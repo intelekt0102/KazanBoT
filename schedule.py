@@ -518,7 +518,7 @@ def lesson_state(lesson, now=None):
     # affects the wording only, never the scheduler or the 165-minute cutoff.
     if state == "live" and lesson.get("source") != "moodle":
         double = re.search(r"\b(?:2|ikki)\s*ta\s+dars\s+ketma[ -]*ket|\b2\s+занятия\s+подряд", str(lesson.get("title") or ""), re.I)
-        info["uncertain"] = now >= start + timedelta(minutes=120 if double else 60)
+        info["uncertain"] = now >= start + timedelta(minutes=150 if double else 75)
     info["state"] = state
 
     return info
@@ -650,7 +650,7 @@ def format_lesson(lesson, lang="uz", show_status=False, now=None):
     if teacher:
         details.append(escape(teacher[:150], quote=False))
     if lesson.get("uni"):
-        details.append("Moodle" if lesson["uni"] == "do-kazankiu.ru" else escape(str(lesson["uni"])[:80]))
+        details.append(escape(str(lesson["uni"])[:80]))
     if details:
         lines.append("<i>" + " · ".join(details) + "</i>")
     if show_status:
