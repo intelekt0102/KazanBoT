@@ -192,3 +192,10 @@ async def get_schedule_html(username, password, lang="uz", week=0):
         get_schedule_html_sync, username, password, lang, week
     )
 
+
+
+def monitoring_html_sync(username, password):
+    """Use the authenticated session only for this student's own report."""
+    opener = _new_opener()
+    _login_sync(opener, username, password, "uz")
+    return _open(opener, f"{BASE_URL}/uz/profile/practical-lessons")

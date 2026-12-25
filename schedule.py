@@ -1,4 +1,3 @@
-import logging
 import re
 from datetime import datetime, timedelta, time as dtime
 from html import escape
@@ -54,7 +53,9 @@ LABELS = {
         "live": "🟢 Dars davom etmoqda",
         "past": "✓ Dars o'tib ketgan",
         "upcoming": "⏳ <i>Rejalashtirilgan</i>",
-        "st_live": "🟢 Davom etmoqda",
+        "st_live": "🟢 Jadval bo‘yicha davom etmoqda",
+        "st_late": "🟠 Dars tugagan bo‘lishi mumkin",
+        "st_unknown": "Vaqti ko‘rsatilmagan",
         "st_live_estimated": "🟢 Davom etmoqda (taxminan)",
         "st_waiting": "⏳ Boshlanishi kutilmoqda",
         "st_open": "🟢 Saytda dars ochilgan",
@@ -73,7 +74,9 @@ LABELS = {
         "live": "🟢 Занятие идёт",
         "past": "✓ Урок прошел",
         "upcoming": "⏳ <i>Запланирован</i>",
-        "st_live": "🟢 Идёт",
+        "st_live": "🟢 По расписанию идёт",
+        "st_late": "🟠 Возможно, занятие уже закончилось",
+        "st_unknown": "Время не указано",
         "st_live_estimated": "🟢 Идёт (примерно)",
         "st_waiting": "⏳ Ожидается начало",
         "st_open": "🟢 Занятие на сайте открыто",
@@ -277,7 +280,7 @@ def parse_schedule(page_html):
     if not day_elements and not schedule_container.select_one(".ws-empty"):
         # Sayt «Bu haftaga rejalashtirilgan onlayn dars yo'q» (.ws-empty) demagan, kunlar ham yo'q —
         # sahifa tuzilishi o'zgargan bo'lishi mumkin: admin loglarda ko'rsin
-        logging.getLogger(__name__).warning(
+        raise ValueError(
             "1-sayt jadvalida kunlar (.ws-day) ham, «dars yo'q» belgisi (.ws-empty) ham topilmadi — "
             "sahifa tuzilishi o'zgargan bo'lishi mumkin"
         )
@@ -286,8 +289,8 @@ def parse_schedule(page_html):
 
         day_name_element = day_element.select_one(".ws-day-name")
 
-        if not day_name_element:
-            continue
+        if not day_name_element or not day_name_element.get_text(strip=True):
+            raise ValueError("Jadvalda kun nomi topilmadi.")
 
         # "bugun" belgisini kun nomidan ajratib olamiz
         is_today = "ws-day-today" in day_element.get("class", [])
@@ -399,7 +402,7 @@ def find_next_lesson(schedule, now=None):
         for lesson in day.get("lessons", []):
             start = lesson_start(lesson, date)
 
-            if start is None or start < now - timedelta(minutes=1):
+            if start is None or start <= now or lesson.get("status") == "past":
                 continue
 
             if best is None or start < best[2]:
@@ -511,6 +514,11 @@ def lesson_state(lesson, now=None):
     else:
         state = "waiting"
 
+    # The portal leaves its join button visible after a class ends. This
+    # affects the wording only, never the scheduler or the 165-minute cutoff.
+    if state == "live" and lesson.get("source") != "moodle":
+        double = re.search(r"\b(?:2|ikki)\s*ta\s+dars\s+ketma[ -]*ket|\b2\s+занятия\s+подряд", str(lesson.get("title") or ""), re.I)
+        info["uncertain"] = now >= start + timedelta(minutes=120 if double else 60)
     info["state"] = state
 
     return info
@@ -543,6 +551,13 @@ def current_lessons(schedule, now=None):
     return result
 
 
+def notification_key(lesson, date):
+    """Vaqti bir xil bo‘lgan turli darslarni ajratish. ID bo‘lmasa nomga tayanamiz."""
+    source = lesson.get("source") or "kiu"
+    identity = lesson.get("lesson_id") or lesson.get("title")
+    return f"{date.isoformat()}|{source}|{lesson.get('time')}|{identity}"
+
+
 def lessons_due(schedule, now, remind_minutes, late_minutes=5):
     """
     Eslatma yuborish kerak bo'lgan bugungi darslar.
@@ -571,7 +586,7 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
                     "lesson": lesson,
                     "start": start,
                     "diff": diff,
-                    "key": f"{date.isoformat()}|{lesson.get('time')}|{lesson.get('title')}"
+                    "key": notification_key(lesson, date)
                 })
 
     result.sort(key=lambda item: item["start"])
@@ -584,12 +599,12 @@ def lessons_due(schedule, now, remind_minutes, late_minutes=5):
 # ==========================================
 
 def _status_text(info, labels):
-    """Holat — qisqa, raqamsiz: «🟢 Davom etmoqda», «⏳ Rejalashtirilgan», «✓ Tugagan»."""
-
-    state = info["state"] if info else "upcoming"
-
+    if not info:
+        return labels["st_unknown"]
+    state = info["state"]
     if state == "live":
-        # Sayt darsni yopmaguncha (2:45 gacha) dars davom etmoqda deb hisoblanadi — «ehtimol» holati yo'q
+        if info.get("uncertain"):
+            return labels["st_late"]
         return labels["st_live_estimated"] if info["estimated"] else labels["st_live"]
 
     if state == "waiting":
@@ -624,34 +639,65 @@ def lesson_title_and_teacher(lesson):
 
 
 def format_lesson(lesson, lang="uz", show_status=False, now=None):
-    """
-    Bitta dars — 3 qator:
-        🕒 <b>18:45</b> — 🟢 Davom etmoqda
-        📘 <b>Amaliy Mabdaul Qiroat</b>
-        👤 Adhamjon Ustoz • uz.do-kazankiu.ru
-    Holat faqat show_status=True (bugungi jadval) bo'lsa; sayt nomi faqat ikkala sayt ulangan bo'lsa.
-    """
-
+    """A complete Telegram HTML block. Never split inside a lesson."""
     labels = LABELS.get(lang, LABELS["uz"])
-
-    time = escape(str(lesson.get("time") or ""))
     title, teacher = lesson_title_and_teacher(lesson)
-
-    first = f"🕒 <b>{time}</b>" if time else "🕒"
-
-    if show_status:
-        first += f" — {_status_text(lesson_state(lesson, now or datetime.now(TZ)), labels)}"
-
-    lines = [first, f"📘 <b>{escape(title or labels['unknown'])}</b>"]
-
-    details = [escape(part) for part in (teacher, lesson.get("uni")) if part]
-
+    when = str(lesson.get("time") or "").strip()
+    name = escape((title or labels["unknown"])[:360], quote=False)
+    first = f"{escape(when[:36])} · {name}" if when else name
+    lines = [f"<b>{first}</b>"]
+    details = []
     if teacher:
-        lines.append("👤 " + " • ".join(details))
-    elif details:
-        lines.append("🏫 " + details[0])
+        details.append(escape(teacher[:150], quote=False))
+    if lesson.get("uni"):
+        details.append("Moodle" if lesson["uni"] == "do-kazankiu.ru" else escape(str(lesson["uni"])[:80]))
+    if details:
+        lines.append("<i>" + " · ".join(details) + "</i>")
+    if show_status:
+        lines.append(_status_text(lesson_state(lesson, now), labels))
+    return "<blockquote>" + "\n".join(lines) + "</blockquote>"
 
-    return "\n".join(lines)
+
+def message_pages(blocks, limit=3500):
+    """Keep complete HTML blocks together, allowing for Telegram's size limit."""
+    pages = []
+    current = ""
+    for block in blocks:
+        if not block:
+            continue
+        candidate = current + "\n\n" + block if current else block
+        if current and len(candidate) > limit:
+            pages.append(current)
+            current = block
+        else:
+            current = candidate
+    if current:
+        pages.append(current)
+    return pages
+
+
+def overlap_note(lessons, lang="uz"):
+    """Only show confirmed schedule conflicts, never infer a missing end time."""
+    spans = []
+    for lesson in lessons:
+        bounds = lesson_bounds(lesson, datetime(2000, 1, 1).date())
+        if bounds:
+            spans.append(bounds)
+    conflicts = []
+    end = None
+    previous = None
+    for start, stop, exact in sorted(spans):
+        if start == previous or (end and start < end):
+            stamp = start.strftime("%H:%M")
+            if stamp not in conflicts:
+                conflicts.append(stamp)
+        if exact and (end is None or stop > end):
+            end = stop
+        previous = start
+    if not conflicts:
+        return ""
+    text = "Время занятий пересекается" if lang == "ru" else "Darslar ustma-ust tushadi"
+    return f"⚠️ {text} · {', '.join(conflicts)}"
 
 
 DEFAULT_HOLIDAY_NAME = "Dam olish kuni"
@@ -757,12 +803,12 @@ def day_notice(day, lang="uz", when=None):
     return "\n".join(part for part in parts if part)
 
 
-def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=True):
+def schedule_blocks(schedule, lang="uz", show_status=False, now=None, show_day=True):
 
     labels = LABELS.get(lang, LABELS["uz"])
 
     if not schedule:
-        return labels["empty"]
+        return [labels["empty"]]
 
     messages = []
 
@@ -778,6 +824,9 @@ def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=T
         elif holiday:
             parts.append(holiday)
 
+        note = overlap_note(day.get("lessons", []), lang)
+        if note:
+            parts.append(note)
         for lesson in day.get("lessons", []):
             parts.append(format_lesson(lesson, lang, show_status=show_status, now=now))
 
@@ -787,7 +836,11 @@ def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=T
                 labels["day_off"] if day_index(day.get("day")) == 6 else labels["no_lessons_day"]
             )
 
-        messages.append("\n\n".join(parts))
+        messages.extend(parts)
 
-    return "\n\n".join(messages)
+    return messages
+
+
+def format_schedule(schedule, lang="uz", show_status=False, now=None, show_day=True):
+    return "\n\n".join(schedule_blocks(schedule, lang, show_status, now, show_day))
 

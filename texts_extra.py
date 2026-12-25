@@ -19,8 +19,9 @@ EXTRA_TEXTS = {
             "Xavfsizlik sababli parol xabaringizni avtomatik o‘chira olmadim. Iltimos, uni "
             "qo‘lda o‘chiring va jarayonni qayta boshlang."
         ),
-        "today_title": "📅 <b>Bugungi darslar</b> ({date})",
-        "tomorrow_title": "⏭ <b>Ertangi darslar</b> ({date})",
+        "week_title": "📚 <b>Haftalik jadval</b> · Toshkent vaqti",
+        "today_title": "📅 <b>Bugungi darslar</b>\n{date} · Toshkent vaqti",
+        "tomorrow_title": "📅 <b>Ertangi darslar</b>\n{date} · Toshkent vaqti",
         "no_tomorrow_lessons": "📭 Ertaga dars yo‘q.",
         "day_off_today": "🌿 Bugun yakshanba. Darslar yo‘q — dam olish kuni.",
         "day_off_tomorrow": "🌿 Ertaga yakshanba. Darslar yo‘q — dam olish kuni.",
@@ -43,7 +44,7 @@ EXTRA_TEXTS = {
         "set_reminders": "🔔 Dars oldidan eslatish",
         "set_digest": "🌅 Ertalabki jadval",
         "set_start": "🟢 Dars boshlanganda",
-        "started_title": "🟢 <b>DARS BOSHLANDI!</b>",
+        "started_title": "🔔 <b>Dars vaqti boshlandi</b>",
         "started_site_open": "🟢 <i>Saytda dars allaqachon ochilgan.</i>",
         "started_site_open_some": "🟢 <i>Saytda allaqachon ochilgan: {titles}</i>",
         "started_estimated": "<i>≈ Sayt javob bermadi — dars jadvaldagi vaqt bo‘yicha boshlangan deb hisoblandi.</i>",
@@ -58,11 +59,11 @@ EXTRA_TEXTS = {
         "delete_yes": "✅ Ha, o‘chirish",
         "delete_no": "↩️ Bekor qilish",
         "deleted": "✅ Ma’lumotlaringiz o‘chirildi. Qayta kirish uchun «🔐 Tizimga kirish/chiqish» tugmasini bosing.",
-        "remind_in": "⏰ <b>Dars {n} daqiqadan keyin boshlanadi!</b>",
-        "remind_started": "🔔 <b>Dars boshlandi!</b>",
+        "remind_in": "⏰ <b>Darsga {n} daqiqa qoldi</b>",
+        "remind_started": "🔔 <b>Dars vaqti boshlandi</b>",
         "remind_site_open": "🟢 <i>Saytda dars ochilgan.</i>",
         "btn_portal": "🌐 Saytdagi jadval",
-        "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
+        "digest_title": "🌅 <b>Bugungi darslaringiz</b> · Toshkent vaqti",
         "change_today": "🔄 <b>Bugungi jadval o‘zgardi</b>",
         "change_tomorrow": "🔄 <b>Ertangi jadval o‘zgardi</b>",
         "change_removed": "❌ <b>Quyidagi dars(lar) olib tashlandi:</b>",
@@ -133,7 +134,7 @@ EXTRA_TEXTS = {
         "join_removed": "Bu tugma endi ishlamaydi: bot dars havolasini bermaydi. Darsga universitet saytidagi jadval orqali kiring.",
         "now": "🟢 Hozirgi darslar",
         "now_checking": "⏳ Universitetlar saytlari tekshirilmoqda...",
-        "now_title": "🟢 <b>Hozir davom etayotgan darslar</b> ({time})",
+        "now_title": "🕒 <b>Hozirgi darslar</b> · {time}",
         "now_title_soon": "⏳ <b>Tez orada boshlanadigan darslar</b> ({time})",
         "now_none": "Hozir davom etayotgan dars yo‘q.",
         "now_next": "⏭ Dars {left}dan keyin boshlanadi: <b>{time}</b> — {title}",
@@ -161,7 +162,7 @@ EXTRA_TEXTS = {
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
             "🤖 Ushbu bot — vaqtingizni tejash va dars jadvalingizni tezroq bilish uchun shaxsiy yordamchidir:\n"
-            "• Dars holati, dars boshlangani haqida xabar\n"
+            "• Dars holati va jadval bo‘yicha boshlanish vaqti\n"
             "• Dars oldidan eslatma\n"
             "• Dars jadvali o‘zgargani haqida ogohlantiruv va hokazo\n\n"
             "❗️ Bot <b>pullik!</b>\n\n"
@@ -254,12 +255,13 @@ EXTRA_TEXTS = {
             "/today — bugungi darslar\n"
             "/tomorrow — ertangi darslar\n"
             "/week — haftalik jadval\n"
+            "/monitor — amaliy darslar va davomat\n"
             "/settings — eslatma sozlamalari\n"
             "/connect — tizimga kirish/chiqish\n"
             "/support — admin bilan aloqa (matn va rasm)\n"
             "/disconnect — ma’lumotlarni o‘chirish\n"
             "/oferta — foydalanish shartlari (ommaviy oferta)\n\n"
-            "Parolingiz shifrlangan holda saqlanadi va faqat jadvalni olish uchun ishlatiladi.\n\n"
+            "Parolingiz shifrlangan holda saqlanadi va jadvalni olish uchun ishlatiladi. Siz so‘rasangiz, bot amaliy darslar jurnalini ham tekshiradi.\n\n"
             "<i>Ushbu bot Qozon universiteti talabalari tomonidan ishlab chiqilgan.</i>"
         ),
     },
@@ -281,8 +283,9 @@ EXTRA_TEXTS = {
             "Из соображений безопасности я не смог автоматически удалить сообщение с паролем. "
             "Пожалуйста, удалите его вручную и начните процесс заново."
         ),
-        "today_title": "📅 <b>Занятия на сегодня</b> ({date})",
-        "tomorrow_title": "⏭ <b>Занятия на завтра</b> ({date})",
+        "week_title": "📚 <b>Расписание на неделю</b> · Время Ташкента",
+        "today_title": "📅 <b>Занятия на сегодня</b>\n{date} · Время Ташкента",
+        "tomorrow_title": "📅 <b>Занятия на завтра</b>\n{date} · Время Ташкента",
         "no_tomorrow_lessons": "📭 Завтра занятий нет.",
         "day_off_today": "🌿 Сегодня воскресенье. Занятий нет — выходной день.",
         "day_off_tomorrow": "🌿 Завтра воскресенье. Занятий нет — выходной день.",
@@ -305,7 +308,7 @@ EXTRA_TEXTS = {
         "set_reminders": "🔔 Напоминания",
         "set_digest": "🌅 Утреннее расписание",
         "set_start": "🟢 При начале занятия",
-        "started_title": "🟢 <b>ЗАНЯТИЕ НАЧАЛОСЬ!</b>",
+        "started_title": "🔔 <b>Начало занятия по расписанию</b>",
         "started_site_open": "🔓 <i>Занятие на сайте уже открыто.</i>",
         "started_site_open_some": "🔓 <i>На сайте уже открыты: {titles}</i>",
         "started_estimated": "<i>≈ Сайт не ответил — начало определено по времени в расписании.</i>",
@@ -321,10 +324,10 @@ EXTRA_TEXTS = {
         "delete_no": "↩️ Отмена",
         "deleted": "✅ Ваши данные удалены. Чтобы войти снова, нажмите «🔐 Вход/выход».",
         "remind_in": "⏰ <b>Занятие начнётся через {n} мин.!</b>",
-        "remind_started": "🔔 <b>Занятие началось!</b>",
+        "remind_started": "🔔 <b>Начало занятия по расписанию</b>",
         "remind_site_open": "🔓 <i>Занятие на сайте открыто.</i>",
         "btn_portal": "🌐 Расписание на сайте",
-        "digest_title": "🌅 <b>Доброе утро! Ваши занятия на сегодня:</b>",
+        "digest_title": "🌅 <b>Занятия на сегодня</b> · Время Ташкента",
         "change_today": "🔄 <b>Расписание на сегодня изменилось</b>",
         "change_tomorrow": "🔄 <b>Расписание на завтра изменилось</b>",
         "change_removed": "❌ <b>Убрано:</b>",
@@ -394,7 +397,7 @@ EXTRA_TEXTS = {
         "join_removed": "Эта кнопка больше не работает: бот не выдаёт ссылки на занятия. Заходите на занятие через расписание на сайте университета.",
         "now": "🟢 Текущие занятия",
         "now_checking": "⏳ Идёт проверка сайтов университетов...",
-        "now_title": "🟢 <b>Занятия, которые идут сейчас</b> ({time})",
+        "now_title": "🕒 <b>Текущие занятия</b> · {time}",
         "now_title_soon": "⏳ <b>Скоро начнутся</b> ({time})",
         "now_none": "Сейчас занятий нет.",
         "now_next": "⏭ Занятие начнётся через {left}: <b>{time}</b> — {title}",
@@ -422,7 +425,7 @@ EXTRA_TEXTS = {
             "👋 Здравствуйте, {name}!\n\n"
             "🤖 Этот бот — ваш личный помощник для экономии времени и быстрого доступа к расписанию занятий:\n"
             "📅 занятия на сегодня, завтра и неделю\n"
-            "🟢 сообщение «ЗАНЯТИЕ НАЧАЛОСЬ!»\n"
+            "🔔 уведомление о начале занятия по расписанию\n"
             "⏰ напоминание перед занятием и утреннее расписание\n\n"
             "❗️ Бот <b>платный!</b>\n\n"
             "🎁 Первая неделя — <b>БЕСПЛАТНО!</b>\n\n"
@@ -514,12 +517,13 @@ EXTRA_TEXTS = {
             "/today — расписание на сегодня\n"
             "/tomorrow — расписание на завтра\n"
             "/week — расписание на неделю\n"
+            "/monitor — практические занятия и посещаемость\n"
             "/settings — настройки напоминаний\n"
             "/connect — вход/выход из аккаунта\n"
             "/support — связь с администратором (текст и фото)\n"
             "/disconnect — удаление данных\n"
             "/oferta — условия использования (публичная оферта)\n\n"
-            "Ваш пароль хранится в зашифрованном виде и используется только для получения расписания.\n\n"
+            "Ваш пароль хранится в зашифрованном виде и используется для получения расписания и по вашему запросу для проверки журнала.\n\n"
             "<i>Этот бот разработан студентами Казанского университета.</i>"
         ),
     },

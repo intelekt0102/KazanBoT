@@ -167,9 +167,9 @@ def format_changes(changes, lang, when, day_title):
         lines = []
 
         for before, after in changes["moved"]:
-            text = _lesson_text(after, lang, show_uni).split("\n")
-            text[0] = f"🕒 {escape(before['time'])} → <b>{escape(after['time'])}</b>"
-            lines.append("\n".join(text))
+            old_time = escape(before["time"])
+            label = "Было" if lang == "ru" else "Avval"
+            lines.append(f"{label} · {old_time}\n" + _lesson_text(after, lang, show_uni))
 
         parts.append(texts["change_moved"] + "\n\n" + "\n\n".join(lines))
 
