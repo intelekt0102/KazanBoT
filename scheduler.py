@@ -3,6 +3,7 @@ import asyncio
 import urllib.parse
 import logging
 from datetime import datetime, timedelta
+from html import escape
 
 from aiogram.exceptions import (
     TelegramForbiddenError,
@@ -20,7 +21,7 @@ from schedule import (
     lessons_due,
     format_lesson,
     lesson_start,
-    lesson_state,
+    lesson_title_and_teacher,
     EARLY_OPEN_MINUTES,
 )
 from service import (
@@ -53,17 +54,19 @@ MAX_PARALLEL_USERS = 10
 
 # «🟢 DARS BOSHLANDI!» xabari:
 # - do-kazankiu.ru (Google Calendar): kalendardagi aniq boshlanish vaqtida;
-# - uz.do-kazankiu.ru: sayt darsni «davom etmoqda» (ws-lesson-live) deb belgilaganda. Buning uchun
-#   sayt darsni vaqtidan OLDIN ham ochishi mumkin, shuning uchun bot dars vaqtidan START_EARLY_MINUTES
-#   oldin shu foydalanuvchining jadvalini tekshira boshlaydi: boshlanishgacha har START_SLOW_CHECK_SECONDS da,
-#   dars vaqtidan keyin har START_CHECK_SECONDS da (ustoz kechiksa — START_SLOW_AFTER_MINUTES dan keyin
-#   yana siyrakroq, START_LOOK_MINUTES gacha). Sayt javob bermasa — jadvaldagi vaqt bo'yicha.
+# - uz.do-kazankiu.ru: ham JADVALDAGI VAQTDA (2026-12-25, foydalanuvchi: sayt darsni jadval vaqtida o'zi
+#   ochadi — «Onlayn darslar» sahifasidagi teskari sanoq ham shu vaqtgacha).
+#   Sayt «dars ochilganmi?» (ws-lesson-live) deb faqat ikki marta tekshiriladi: «⏰ N daqiqadan keyin» eslatmasidan
+#   OLDIN (ochilgan bo'lsa — eslatmaga «🔓 Saytda dars ochilgan.», ochilmagan bo'lsa — hech narsa) va dars vaqtidan
+#   PRECHECK_MINUTES oldin (ochilgan bo'lsa — «DARS BOSHLANDI» ga «🔓 Saytda dars allaqachon ochilgan.»).
+#   Sayt javob bermasa — izohsiz.
 START_CHECK_SECONDS = 120
 START_SLOW_CHECK_SECONDS = 300     # boshlanishgacha va dars vaqtidan 20 daqiqa o'tgach — 5 daqiqada bir
 START_SLOW_AFTER_MINUTES = 20
 START_EARLY_MINUTES = EARLY_OPEN_MINUTES   # 30: sayt «ochiq» belgisiga shundan ishoniladi (schedule.py)
 START_LOOK_MINUTES = 60            # 1-sayt: ustoz kech boshlasa ham shu vaqtgacha kutiladi
-START_LATE_MINUTES = 10            # aniq vaqt / taxmin bo'yicha: shundan kech bo'lsa xabar yuborilmaydi
+START_LATE_MINUTES = 10            # dars vaqtidan shundan kech bo'lsa xabar yuborilmaydi (masalan qayta ishga tushganda)
+PRECHECK_MINUTES = 3               # 1-sayt: «DARS BOSHLANDI» izohi uchun dars vaqtidan shuncha oldin tekshiriladi
 START_FETCH_TIMEOUT = 25           # soniya: sayt shundan sekin bo'lsa — saqlangan jadval
 
 # 2-sayt (Google Calendar) fonda shuncha daqiqada bir qayta o'qiladi: bekor qilingan / ko'chirilgan darslar
@@ -78,6 +81,8 @@ _start_checked = {}  # telegram_id -> 1-saytni oxirgi marta «dars boshlandimi?�
 _moodle_backoff = {}  # telegram_id -> shu vaqtgacha 2-sayt kalendarini qayta o'qishga urinmaymiz
 _moodle_inflight = {}  # telegram_id -> fonda ketayotgan kalendar yangilash vazifasi
 _open_logged = set()   # (sana, vaqt, fan) — «sayt darsni N daqiqa oldin ochdi» logi har dars uchun bir marta
+_site_open = {}        # (telegram_id, dars kaliti) -> oxirgi tekshiruvda saytda ochiq edimi (True/False)
+_marks_checked = set() # (telegram_id, dars kaliti, daqiqa) — shu belgida tekshirildi
 _done_date = None
 
 
@@ -268,6 +273,13 @@ async def send_reminder(bot, telegram_id, lang, item):
 
     body = format_lesson(lesson, lang)
 
+    # 1-sayt: dars saytda ochilganmi (oxirgi tekshiruv bo'yicha; noma'lum bo'lsa — izohsiz)
+    if item["diff"] > 0 and not _is_moodle(lesson):
+        opened = _site_open.get((telegram_id, _start_key(lesson, item["start"].date())))
+
+        if opened:
+            body += "\n\n" + texts["remind_site_open"]
+
     await _send(
         bot,
         telegram_id,
@@ -326,28 +338,6 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
     return True
 
 
-def _site1_reminder_due(telegram_id, schedule, now, remind_minutes):
-    """Hali yuborilmagan, boshlanishi kutilayotgan 1-sayt darsiga eslatma vaqti keldimi."""
-
-    return any(
-        not _is_moodle(item["lesson"])
-        and item["diff"] > 0
-        and (telegram_id, item["key"]) not in _done
-        for item in lessons_due(schedule, now, remind_minutes)
-    )
-
-
-def _opened_early(lesson, now):
-    """1-sayt darsi vaqtidan oldin ochilgan (saytdan yangi ma'lumot, EARLY_OPEN_MINUTES ichida)."""
-
-    if _is_moodle(lesson):
-        return False
-
-    info = lesson_state(lesson, now)
-
-    return bool(info and info["state"] == "live" and now < info["start"])
-
-
 async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minutes, skip_started=False):
     """
     Vaqti kelgan eslatmalarni yuboradi. Takror yuborilmaydi (xotira + baza belgisi).
@@ -356,11 +346,6 @@ async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minut
 
     for item in lessons_due(schedule, now, remind_minutes):
         if skip_started and item["diff"] <= 0:
-            continue
-
-        if skip_started and _opened_early(item["lesson"], now):
-            # Sayt darsni vaqtidan oldin ochgan — «🟢 DARS BOSHLANDI!» yuboriladi (yoki yuborilgan),
-            # «N daqiqadan keyin boshlanadi» eslatmasi unga zid bo'lardi
             continue
 
         marker = (telegram_id, item["key"])
@@ -400,7 +385,7 @@ def _start_key(lesson, date):
 def start_candidates(schedule, now):
     """
     Bugungi, hali e'lon qilinmagan bo'lishi mumkin bo'lgan darslar: boshlanish vaqti
-    [hozir - START_LOOK_MINUTES, hozir + START_EARLY_MINUTES] oralig'ida, «tugagan» emas.
+    [hozir - START_LATE_MINUTES, hozir] oralig'ida.
     """
 
     result = []
@@ -408,9 +393,6 @@ def start_candidates(schedule, now):
 
     for day in get_today_schedule(schedule or [], now=now):
         for lesson in day.get("lessons", []):
-            if lesson.get("status") == "past":
-                continue
-
             start = lesson_start(lesson, date)
 
             if start is None:
@@ -418,7 +400,7 @@ def start_candidates(schedule, now):
 
             minutes = (now - start).total_seconds() / 60
 
-            if -START_EARLY_MINUTES <= minutes <= START_LOOK_MINUTES:
+            if 0 <= minutes <= START_LATE_MINUTES:
                 result.append({"lesson": lesson, "start": start, "key": _start_key(lesson, date)})
 
     result.sort(key=lambda item: item["start"])
@@ -427,25 +409,11 @@ def start_candidates(schedule, now):
 
 
 def has_started(item, now):
-    """
-    Dars boshlandimi:
-    - 2-sayt: kalendardagi vaqt keldi (START_LATE_MINUTES ichida);
-    - 1-sayt: sayt «davom etmoqda» deb belgiladi (ustoz kechiksa ham START_LOOK_MINUTES ichida);
-      sayt javob bermagan bo'lsa (eski kesh) — jadvaldagi vaqt bo'yicha (START_LATE_MINUTES ichida).
-    """
-
-    lesson = item["lesson"]
-    info = lesson_state(lesson, now)
-
-    if not info or info["state"] != "live":
-        return False
+    """Dars boshlandimi: ikkala saytda ham jadvaldagi vaqt keldi (START_LATE_MINUTES ichida)."""
 
     minutes = (now - item["start"]).total_seconds() / 60
 
-    if _is_moodle(lesson) or lesson.get("stale"):
-        return minutes <= START_LATE_MINUTES
-
-    return minutes <= START_LOOK_MINUTES
+    return 0 <= minutes <= START_LATE_MINUTES
 
 
 async def _fresh_for_start(telegram_id, lang, now, cached_schedule, interval=START_CHECK_SECONDS):
@@ -500,26 +468,6 @@ async def send_started_lessons(bot, telegram_id, lang, cached_schedule, now):
 
     schedule = cached_schedule
 
-    # 1-sayt darsi vaqti keldi, lekin keshda hali «boshlandi» emas — saytning o'zidan so'raymiz
-    waiting = [
-        item for item in pending
-        if not _is_moodle(item["lesson"]) and not has_started(item, now)
-    ]
-
-    if waiting:
-        # Dars vaqtidan keyingi 20 daqiqa — har 2 daqiqada; boshlanishgacha va undan keyin — har 5 daqiqada
-        fast = any(
-            0 <= (now - item["start"]).total_seconds() / 60 <= START_SLOW_AFTER_MINUTES
-            for item in waiting
-        )
-        interval = START_CHECK_SECONDS if fast else START_SLOW_CHECK_SECONDS
-        schedule, _ = await _fresh_for_start(telegram_id, lang, now, cached_schedule, interval)
-
-        pending = [
-            item for item in start_candidates(schedule, now)
-            if (telegram_id, "start", item["key"]) not in _done
-        ]
-
     started = [item for item in pending if has_started(item, now)]
 
     claimed = []
@@ -536,22 +484,20 @@ async def send_started_lessons(bot, telegram_id, lang, cached_schedule, now):
     texts = _texts(lang)
     lessons = [item["lesson"] for item in claimed]
 
-    early = [
-        item for item in claimed
-        if not _is_moodle(item["lesson"]) and not item["lesson"].get("stale") and now < item["start"]
-    ]
-
-    for item in claimed:
-        _log_opened(item, now)
+    # Dars vaqtidan oldin saytda allaqachon ochilganlar
+    opened = [item for item in claimed if _site_open.get((telegram_id, item["key"]))]
 
     parts = [texts["started_title"]]
     parts.extend(format_lesson(lesson, lang) for lesson in lessons)
 
-    if early:
-        parts.append(texts["started_early"])
+    if opened and len(opened) == len(claimed):
+        parts.append(texts["started_site_open"])
 
-    if any(lesson.get("stale") and not _is_moodle(lesson) for lesson in lessons):
-        parts.append(texts["started_estimated"])
+    elif opened:
+        titles = ", ".join(
+            escape(lesson_title_and_teacher(item["lesson"])[0] or "") for item in opened
+        )
+        parts.append(texts["started_site_open_some"].format(titles=titles))
 
     try:
         await _send(bot, telegram_id, "\n\n".join(parts), _sites_keyboard(lessons, lang))
@@ -567,6 +513,82 @@ async def send_started_lessons(bot, telegram_id, lang, cached_schedule, now):
             _done.discard((telegram_id, "start", item["key"]))
 
     return schedule
+
+
+def _site1_upcoming(schedule, now, within):
+    """Bugungi 1-sayt darslari: boshlanishiga 0..within daqiqa qolgan."""
+
+    result = []
+    date = now.date()
+
+    for day in get_today_schedule(schedule or [], now=now):
+        for lesson in day.get("lessons", []):
+            if _is_moodle(lesson):
+                continue
+
+            start = lesson_start(lesson, date)
+
+            if start is None:
+                continue
+
+            left = (start - now).total_seconds() / 60
+
+            if 0 < left <= within:
+                result.append({"lesson": lesson, "start": start, "left": left,
+                               "key": _start_key(lesson, date)})
+
+    return result
+
+
+async def check_site_before_lessons(telegram_id, lang, cached_schedule, now, marks):
+    """
+    1-sayt «dars ochilganmi?» — har dars uchun har belgida (boshlanishiga shuncha daqiqa qolganda) bir marta:
+    marks = (eslatma daqiqasi, PRECHECK_MINUTES) dan kerakligi. Bir nechta dars / belgi — bitta so'rov.
+    Qaytaradi: yangi jadval (sayt javob bergan bo'lsa) yoki saqlangani.
+    """
+
+    if not marks:
+        return cached_schedule
+
+    due = []
+
+    for item in _site1_upcoming(cached_schedule, now, max(marks)):
+        item_marks = [
+            mark for mark in marks
+            if item["left"] <= mark and (telegram_id, item["key"], mark) not in _marks_checked
+        ]
+
+        if item_marks:
+            due.append((item, item_marks))
+
+    if not due:
+        return cached_schedule
+
+    for item, item_marks in due:
+        for mark in item_marks:
+            _marks_checked.add((telegram_id, item["key"], mark))
+
+    fresh, ok = await _fresh_for_start(telegram_id, lang, now, cached_schedule, interval=0)
+
+    if not ok:
+        return cached_schedule
+
+    found = {item["key"]: item for item in _site1_upcoming(fresh, now, max(marks))}
+
+    for item, _ in due:
+        match = found.get(item["key"])
+
+        if match is None:
+            continue
+
+        opened = match["lesson"].get("status") == "live"
+
+        if opened and not _site_open.get((telegram_id, item["key"])):
+            _log_opened(item, now)
+
+        _site_open[(telegram_id, item["key"])] = opened
+
+    return fresh
 
 
 def _log_opened(item, now):
@@ -637,31 +659,30 @@ async def process_user(bot, target, now):
     #    sayt sekin yoki ishlamasa ham eslatma kechikmaydi (dars havolasi kutilmaydi).
     cached_ok = bool(cached and cached["same_week"] and _lang_ok(cached, lang))
 
-    # Eslatma va «🟢 DARS BOSHLANDI!» bir-biriga zid bo'lmasin: 1-sayt darsiga eslatma vaqti kelgan bo'lsa,
-    # avval sayt tekshiriladi (dars vaqtidan oldin ochilgan bo'lishi mumkin) — keyin eslatma shu yangi
-    # jadval bo'yicha. Aks holda eslatma darhol (sayt sekin bo'lsa ham kechikmaydi).
-    check_first = (
-        wants_reminders and wants_start and cached_ok
-        and _site1_reminder_due(telegram_id, cached["data"], now, target["remind_minutes"])
-    )
+    current = cached["data"] if cached_ok else None
 
-    if check_first:
-        fresh = await send_started_lessons(bot, telegram_id, lang, cached["data"], now)
+    # 1-sayt: «dars saytda ochilganmi?» — eslatmadan OLDIN (izoh uchun) va dars vaqtidan 3 daqiqa oldin
+    marks = set()
+
+    if wants_reminders:
+        marks.add(target["remind_minutes"])
+
+    if wants_start:
+        marks.add(PRECHECK_MINUTES)
+
+    if cached_ok:
+        current = await check_site_before_lessons(telegram_id, lang, current, now, marks)
+
+    # Oldindan eslatma — talaba tanlagan vaqtda
+    if wants_reminders and cached_ok:
         await send_due_reminders(
-            bot, telegram_id, lang, fresh or cached["data"], now, target["remind_minutes"],
-            skip_started=True,
+            bot, telegram_id, lang, current, now, target["remind_minutes"],
+            skip_started=wants_start,
         )
 
-    else:
-        if wants_reminders and cached_ok:
-            await send_due_reminders(
-                bot, telegram_id, lang, cached["data"], now, target["remind_minutes"],
-                skip_started=wants_start,
-            )
-
-        # «🟢 DARS BOSHLANDI!»: 2-sayt — vaqt bo'yicha, 1-sayt — saytning o'z belgisi bo'yicha
-        if wants_start and cached_ok:
-            await send_started_lessons(bot, telegram_id, lang, cached["data"], now)
+    # «🟢 DARS BOSHLANDI!» — jadvaldagi vaqtda
+    if wants_start and cached_ok:
+        await send_started_lessons(bot, telegram_id, lang, current, now)
 
     # Jadval o'zgargan bo'lsa (dars olib tashlangan / qo'shilgan / vaqti o'zgargan) — xabar
     if cached_ok:
@@ -752,6 +773,8 @@ async def tick(bot):
     if _done_date != now.date():
         _done.clear()
         _open_logged.clear()
+        _site_open.clear()
+        _marks_checked.clear()
         changes.forget_old(now.date())
         _done_date = now.date()
 

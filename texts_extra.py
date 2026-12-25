@@ -44,8 +44,10 @@ EXTRA_TEXTS = {
         "set_digest": "🌅 Ertalabki jadval",
         "set_start": "🟢 Dars boshlanganda",
         "started_title": "🟢 <b>DARS BOSHLANDI!</b>",
+        "started_site_open": "🔓 <i>Saytda dars allaqachon ochilgan.</i>",
+        "started_site_open_some": "🔓 <i>Saytda allaqachon ochilgan: {titles}</i>",
         "started_estimated": "<i>≈ Sayt javob bermadi — dars jadvaldagi vaqt bo‘yicha boshlangan deb hisoblandi.</i>",
-        "started_early": "<i> Saytda dars ochildi. Ustoz kirganini saytga kirib biling</i>",
+        "started_early": "<i>Sayt darsni jadvaldagi vaqtdan oldin ochdi.</i>",
         "min_short": "daq",
         "on": "yoqilgan",
         "off": "o‘chirilgan",
@@ -58,13 +60,14 @@ EXTRA_TEXTS = {
         "deleted": "✅ Ma’lumotlaringiz o‘chirildi. Qayta kirish uchun «🔐 Tizimga kirish/chiqish» tugmasini bosing.",
         "remind_in": "⏰ <b>Dars {n} daqiqadan keyin boshlanadi!</b>",
         "remind_started": "🔔 <b>Dars boshlandi!</b>",
+        "remind_site_open": "🔓 <i>Saytda dars ochilgan.</i>",
         "btn_portal": "🌐 Saytdagi jadval",
         "digest_title": "🌅 <b>Xayrli tong! Bugungi darslaringiz:</b>",
         "change_today": "🔄 <b>Bugungi jadval o‘zgardi</b>",
         "change_tomorrow": "🔄 <b>Ertangi jadval o‘zgardi</b>",
-        "change_removed": "❌ <b>Quyidagi dars olib tashlandi:</b>",
-        "change_added": "🆕 <b>Quyidagi dars qo‘shildi:</b>",
-        "change_moved": "🕒 <b>Quyidagi dars vaqti o‘zgardi:</b>",
+        "change_removed": "❌ <b>Olib tashlandi:</b>",
+        "change_added": "🆕 <b>Qo‘shildi:</b>",
+        "change_moved": "🕒 <b>Vaqti o‘zgardi:</b>",
         "change_holiday": "⭐ Saytda bu kun «{name}» deb belgilandi.",
         "change_holiday_default": "Dam olish kuni",
         "change_footer": "<i>Saytdagi jadval o‘zgargani uchun xabar berildi. Aniqlik uchun saytni ham ko‘rib qo‘ying.</i>",
@@ -131,6 +134,7 @@ EXTRA_TEXTS = {
         "now": "🟢 Hozirgi darslar",
         "now_checking": "⏳ Universitetlar saytlari tekshirilmoqda...",
         "now_title": "🟢 <b>Hozir davom etayotgan darslar</b> ({time})",
+        "now_title_soon": "⏳ <b>Tez orada boshlanadigan darslar</b> ({time})",
         "now_none": "Hozir davom etayotgan dars yo‘q.",
         "now_next": "⏭ Dars {left}dan keyin boshlanadi: <b>{time}</b> — {title}",
         "now_stale": (
@@ -156,10 +160,10 @@ EXTRA_TEXTS = {
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
             "👋 Assalomu alaykum, {name}!\n\n"
-            "🤖 Ushbu bot talabaning dars vaqtlarini aniqlash bo‘yicha vaqtini tejash uchun ishlab chiqilgan:\n"
-            "<i>• Haftalik dars jadvali haqida aniq ma'lumot</i>\n"
-            "<i>• Dars boshlangani haqida eslatma</i>\n"
-            "<i>• Dars o‘zgargani haqida eslatma</i>\n\n"
+            "🤖 Bu bot — vaqtingizni tejash va dars jadvalingizni tezroq bilish uchun shaxsiy yordamchi:\n"
+            "📅 Bugungi, ertangi va haftalik darslar\n"
+            "🟢 «DARS BOSHLANDI!» xabari\n"
+            "⏰ Dars oldidan eslatma va ertalabki jadval\n\n"
             "❗️ Bot <b>pullik!</b>\n\n"
             "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
             "💳 Keyin obuna narxlari:\n"
@@ -171,6 +175,8 @@ EXTRA_TEXTS = {
         ),
         "pending": (
             "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
+            "To‘lov qilish uchun: kartaga o‘tkazing → chekni «💬 Admin bilan aloqa» orqali yuboring → "
+            "admin muddatingizni uzaytiradi."
         ),
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
@@ -302,6 +308,8 @@ EXTRA_TEXTS = {
         "set_digest": "🌅 Утреннее расписание",
         "set_start": "🟢 При начале занятия",
         "started_title": "🟢 <b>ЗАНЯТИЕ НАЧАЛОСЬ!</b>",
+        "started_site_open": "🔓 <i>Занятие на сайте уже открыто.</i>",
+        "started_site_open_some": "🔓 <i>На сайте уже открыты: {titles}</i>",
         "started_estimated": "<i>≈ Сайт не ответил — начало определено по времени в расписании.</i>",
         "started_early": "<i>Сайт открыл занятие раньше времени по расписанию.</i>",
         "min_short": "мин",
@@ -316,6 +324,7 @@ EXTRA_TEXTS = {
         "deleted": "✅ Ваши данные удалены. Чтобы войти снова, нажмите «🔐 Вход/выход».",
         "remind_in": "⏰ <b>Занятие начнётся через {n} мин.!</b>",
         "remind_started": "🔔 <b>Занятие началось!</b>",
+        "remind_site_open": "🔓 <i>Занятие на сайте открыто.</i>",
         "btn_portal": "🌐 Расписание на сайте",
         "digest_title": "🌅 <b>Доброе утро! Ваши занятия на сегодня:</b>",
         "change_today": "🔄 <b>Расписание на сегодня изменилось</b>",
@@ -388,6 +397,7 @@ EXTRA_TEXTS = {
         "now": "🟢 Текущие занятия",
         "now_checking": "⏳ Идёт проверка сайтов университетов...",
         "now_title": "🟢 <b>Занятия, которые идут сейчас</b> ({time})",
+        "now_title_soon": "⏳ <b>Скоро начнутся</b> ({time})",
         "now_none": "Сейчас занятий нет.",
         "now_next": "⏭ Занятие начнётся через {left}: <b>{time}</b> — {title}",
         "now_stale": (

@@ -2090,24 +2090,29 @@ async def send_current_lessons(message: Message, lang: str):
     # Vaqti kelgan, lekin sayt hali ochmagan 1-sayt darslari (ustoz kechikmoqda) — ular ham ko'rsatiladi,
     # aks holda bot «dars yo'q» deb keyingi darsga sakrab ketadi
     waiting = []
+    opened_early = 0
 
     for day in today:
         for lesson in day.get("lessons", []):
             info = lesson_state(lesson, now)
 
-            if (
-                info
-                and info["state"] == "waiting"
-                and now - info["start"] <= timedelta(minutes=NOW_WAITING_MINUTES)
+            if info and (
+                (info["state"] == "waiting" and now - info["start"] <= timedelta(minutes=NOW_WAITING_MINUTES))
+                # sayt darsni vaqtidan oldin ochgan — «🟢 Saytda dars ochilgan» (dars hali boshlanmagan)
+                or info["state"] == "open"
             ):
                 waiting.append((info["start"], lesson))
+                opened_early += info["state"] == "open"
 
     shown = sorted(
         [(item["start"], item["lesson"]) for item in items] + waiting,
         key=lambda pair: pair[0],
     )
 
-    parts = [texts["now_title"].format(time=f"{now:%H:%M}")]
+    # Hozir davom etayotgan dars yo'q, faqat sayt vaqtidan oldin ochgan dars(lar) — «Tez orada boshlanadi»
+    only_opened = not items and waiting and opened_early == len(waiting)
+    title_key = "now_title_soon" if only_opened else "now_title"
+    parts = [texts[title_key].format(time=f"{now:%H:%M}")]
 
     # 2-sayt kalendaridagi bugungi kun yozuvi («📌 Bugun: Новый Год …»); 1-sayt belgisi bo'lsa — pastda
     today_marks = "\n".join(filter(None, (marks_text(day, lang, "today") for day in today)))

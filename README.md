@@ -58,17 +58,19 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   bo'lsa, bot aytilgan vaqtni kutib qayta yuboradi (4 urinish, har biri ko'pi bilan 30 soniya).
 - 🟢 «DARS BOSHLANDI!» xabari (sozlamada o'chirsa bo'ladi, standart — yoqilgan): ostida boshlangan darslar
   ro'yxati (bir vaqtda boshlanganlari — bitta xabarda) va saytdagi jadval tugmalari. Qayerdan biladi:
-  do-kazankiu.ru — Google Calendar'dagi aniq vaqt; uz.do-kazankiu.ru — sayt darsni «davom etmoqda»
-  (`ws-lesson-live`) deb belgilaganda. Sayt darsni jadvaldagi vaqtdan OLDIN ham ochadi (masalan 17:30 darsi
-  17:10 da), shuning uchun bot dars vaqtidan 30 daqiqa oldin (`EARLY_OPEN_MINUTES`, schedule.py) shu talabaning
-  jadvalini tekshira boshlaydi: boshlanishgacha har 5 daqiqada, dars vaqtidan keyin har 2 daqiqada (20 daqiqadan
-  keyin — har 5 daqiqada), ustoz kechiksa ham 60 daqiqagacha kutadi. 30 daqiqadan oldingi «ochiq» belgisiga
-  ishonilmaydi (sayt kunning darslarini oldindan ham ochib qo'yadi). Vaqtidan oldin ochilgan darsda xabarga
-  «Sayt darsni jadvaldagi vaqtdan oldin ochdi» izohi qo'shiladi va «N daqiqadan keyin boshlanadi» eslatmasi
-  yuborilmaydi. Har dars uchun bir marta logga yoziladi: «1-sayt darsni ochdi: jadvalda 17:30, ochiq topildi
-  17:10 — 20 daqiqa oldin» (Railway loglarida «sayt darsni» deb qidiring; aniqlik ±5 daqiqa). Sayt javob bermasa
-  yoki login xato bo'lsa — jadvaldagi vaqt bo'yicha «≈» izohi bilan (10 daqiqagacha). Oldindan eslatma yoqilgan
-  bo'lsa, dars vaqti o'tib ketgan «🔔 Dars boshlandi» eslatmasi yuborilmaydi (takror bo'lmasin).
+  do-kazankiu.ru va uz.do-kazankiu.ru — ikkalasida ham JADVALDAGI VAQTDA (2026-12-25: sayt darsni jadval
+  vaqtida o'zi ochadi, «Onlayn darslar» sahifasidagi teskari sanoq ham shu vaqtgacha). uz.do-kazankiu.ru darsi uchun
+  sayt «dars ochilganmi?» (`ws-lesson-live`) deb faqat ikki marta tekshiriladi: «⏰ N daqiqadan keyin» eslatmasidan
+  OLDIN — ochilgan bo'lsa eslatmaga «🔓 Saytda dars ochilgan.», ochilmagan bo'lsa hech narsa yozilmaydi; dars
+  vaqtidan 3 daqiqa oldin (`PRECHECK_MINUTES`) — ochilgan bo'lsa «DARS BOSHLANDI» ga «🔓 Saytda dars allaqachon
+  ochilgan.» (bir nechta darsdan faqat biri ochilgan bo'lsa — «Saytda allaqachon ochilgan: <fan>»). Logga: «1-sayt
+  darsni ochdi: jadvalda 17:30, ochiq topildi 17:27 — 3 daqiqa oldin». Sayt javob bermasa — izohsiz, o'z vaqtida.
+  Dars vaqtidan 10 daqiqa kech bo'lsa (masalan bot qayta ishga tushganda) xabar yuborilmaydi. Oldindan eslatma
+  talabaning sozlamasi bo'yicha har doim keladi. Oldindan eslatma yoqilgan bo'lsa, dars vaqti o'tib ketgan
+  «🔔 Dars boshlandi» eslatmasi yuborilmaydi (takror bo'lmasin).
+  «Bugungi darslar» / «Hozirgi darslar»: sayt darsni jadval vaqtidan oldin ochgan bo'lsa — «🟢 Saytda dars ochilgan»
+  (dars hali boshlanmagan; faqat shunday darslar bo'lsa sarlavha «⏳ Tez orada boshlanadigan darslar»), vaqt kelgach —
+  «🟢 Davom etmoqda».
 - 🟢 «Hozirgi darslar» (`/now`): ikkala saytni darhol tekshiradi va hozir davom etayotgan darslarni ko'rsatadi.
   Darslar ustma-ust tushishi mumkin (oldingisi tugamay keyingisi boshlanadi), shuning uchun bir vaqtda bir nechta
   dars ko'rsatilishi mumkin. 2-saytda kalendardagi aniq boshlanish-tugash vaqti ishlatiladi. 1-saytda (yangi

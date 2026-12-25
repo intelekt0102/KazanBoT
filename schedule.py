@@ -57,6 +57,7 @@ LABELS = {
         "st_live": "🟢 Davom etmoqda",
         "st_live_estimated": "🟢 Davom etmoqda (taxminan)",
         "st_waiting": "⏳ Boshlanishi kutilmoqda",
+        "st_open": "🟢 Saytda dars ochilgan",
         "st_planned": "⏳ Rejalashtirilgan",
         "st_past": "✓ Tugagan",
         "unknown": "Noma'lum dars",
@@ -75,6 +76,7 @@ LABELS = {
         "st_live": "🟢 Идёт",
         "st_live_estimated": "🟢 Идёт (примерно)",
         "st_waiting": "⏳ Ожидается начало",
+        "st_open": "🟢 Занятие на сайте открыто",
         "st_planned": "⏳ Запланировано",
         "st_past": "✓ Закончилось",
         "unknown": "Неизвестное занятие",
@@ -459,7 +461,8 @@ def lesson_state(lesson, now=None):
     - 2-sayt (Google Calendar): kalendardagi aniq boshlanish-tugash vaqti.
     - 1-sayt, saytdan yangi: saytning belgisi (ws-lesson-live / past) + vaqt; dars eng ko'pi 2 soat 45 daqiqa.
       Vaqti kelgan, lekin sayt hali ochmagan dars — "waiting". Sayt darsni vaqtidan OLDIN ochgan
-      bo'lsa (ws-lesson-live, boshlanishga EARLY_OPEN_MINUTES yoki kamroq qolganda) — "live".
+      bo'lsa (ws-lesson-live, boshlanishga EARLY_OPEN_MINUTES yoki kamroq qolganda) — "open"
+      («🟢 Saytda dars ochilgan»): dars hali boshlanmagan, jadvaldagi vaqtda — "live" (2026-12-25).
     - 1-sayt, eski keshdan (lesson["stale"]): vaqt bo'yicha; 80 daqiqa ichida "live" (estimated),
       80 daqiqadan 2:45 gacha ham "live" (maybe — faqat ichki belgi, ko'rinishda «taxminan»), keyin "past".
     Darslar ustma-ust tushishi mumkin: boshqa darslarga qaralmaydi.
@@ -484,15 +487,15 @@ def lesson_state(lesson, now=None):
         state = "past"
 
     elif now < start:
-        # Ustoz darsni jadvaldagi vaqtdan OLDIN ochishi mumkin (masalan 17:30 darsi 17:10 da):
-        # sayt EARLY_OPEN_MINUTES ichida «davom etmoqda» desa — dars boshlangan. Faqat saytdan YANGI
-        # ma'lumot: eski keshdagi «ochiq» belgisi qachon qo'yilgani noma'lum (sayt oldindan ham ochadi)
+        # Sayt darsni jadvaldagi vaqtdan OLDIN ochishi mumkin (masalan 17:30 darsi 17:10 da), lekin dars
+        # jadvaldagi vaqtda boshlanadi (bot xabarlari ham shunday): bu «🟢 Saytda dars ochilgan» (2026-12-25).
+        # Faqat saytdan YANGI ma'lumot: eski keshdagi «ochiq» belgisi qachon qo'yilgani noma'lum
         if (
             lesson.get("status") == "live"
             and not lesson.get("stale")
             and now >= start - timedelta(minutes=EARLY_OPEN_MINUTES)
         ):
-            state = "live"
+            state = "open"
         else:
             state = "upcoming"
 
@@ -591,6 +594,9 @@ def _status_text(info, labels):
 
     if state == "waiting":
         return labels["st_waiting"]
+
+    if state == "open":
+        return labels["st_open"]
 
     if state == "past":
         return labels["st_past"]
