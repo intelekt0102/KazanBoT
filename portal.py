@@ -88,7 +88,7 @@ def is_login_form_visible(page):
 # 4. PORTALGA ULANISH
 # ==========================================
 
-def get_portal_schedule_sync(username, password, lang="uz", week=0):
+def get_portal_schedule_sync(username, password, lang="uz", week=0, *, monitoring=False):
     """
     Universitet portaliga foydalanuvchi login-paroli orqali kiradi
     va shaxsiy dars jadvalining HTML kodini qaytaradi.
@@ -215,6 +215,12 @@ def get_portal_schedule_sync(username, password, lang="uz", week=0):
                 # ==========================================
                 # 7. JADVAL HTML KODINI OLISH
                 # ==========================================
+
+                if monitoring:
+                    page.goto(f"{BASE_URL}/uz/profile/practical-lessons",
+                              wait_until="domcontentloaded", timeout=15000)
+                    page.locator(".pl-stats, .pl-mand").first.wait_for(timeout=8000)
+                    return page.content()
 
                 schedule_html = page.content()
 
@@ -343,3 +349,13 @@ async def get_portal_schedule(username, password, lang="uz", week=0):
             )
 
     return html
+
+
+async def get_monitoring_html(username, password):
+    if os.getenv("PORTAL_HTTP", "1") != "0" and time.monotonic() >= _http_disabled_until:
+        try:
+            return await asyncio.to_thread(portal_http.monitoring_html_sync, username, password)
+        except (portal_http.HttpLoginFailed, OSError):
+            logger.info("Monitoring uchun brauzer orqali qayta urinamiz.")
+    async with _BROWSER_SLOTS:
+        return await asyncio.to_thread(get_portal_schedule_sync, username, password, monitoring=True)

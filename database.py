@@ -48,6 +48,12 @@ async def connect_db():
         """)
 
         await conn.execute("""
+            ALTER TABLE student_credentials
+                ADD COLUMN IF NOT EXISTS journal_passes TEXT[],
+                ADD COLUMN IF NOT EXISTS journal_next TIMESTAMPTZ
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS student_schedules (
                 telegram_id BIGINT PRIMARY KEY
                     REFERENCES users(telegram_id) ON DELETE CASCADE,
@@ -486,6 +492,7 @@ async def save_student_credentials(
             DO UPDATE SET
                 encrypted_username = EXCLUDED.encrypted_username,
                 encrypted_password = EXCLUDED.encrypted_password,
+                journal_passes = NULL, journal_next = NULL,
                 updated_at = NOW()
         """,
         telegram_id,
@@ -1138,3 +1145,56 @@ async def rotate_all_credentials():
 
 
 print("database.py yuklandi")
+
+async def journal_enabled(user_id):
+    return bool(await pool.fetchval(
+        "SELECT journal_passes IS NOT NULL FROM student_credentials WHERE telegram_id=$1", user_id
+    ))
+
+
+async def enable_journal(user_id, baseline):
+    return await pool.fetchval("""
+        UPDATE student_credentials SET journal_passes=$2, journal_next=NOW()+interval '1 hour'
+        WHERE telegram_id=$1 RETURNING TRUE
+    """, user_id, baseline)
+
+
+async def disable_journal(user_id):
+    await pool.execute("""
+        UPDATE student_credentials SET journal_passes=NULL, journal_next=NULL WHERE telegram_id=$1
+    """, user_id)
+
+
+async def next_journal():
+    """Only opt-in accounts. Claim one check at a time, even across multiple workers."""
+    return await pool.fetchrow("""
+        WITH due AS (
+            SELECT c.telegram_id, u.language
+            FROM student_credentials c JOIN users u USING (telegram_id)
+            WHERE c.journal_next <= NOW() AND c.journal_passes IS NOT NULL
+              AND u.status='approved' AND (u.access_until IS NULL OR u.access_until>NOW())
+              AND (u.terms_accepted_at IS NOT NULL OR u.telegram_id=$1)
+            ORDER BY c.journal_next LIMIT 1 FOR UPDATE OF c SKIP LOCKED
+        )
+        UPDATE student_credentials c SET journal_next=NOW()+interval '1 hour'
+        FROM due WHERE c.telegram_id=due.telegram_id
+        RETURNING c.telegram_id, due.language, c.journal_passes, c.journal_next
+    """, int(os.getenv("OWNER_ID") or 0))
+
+
+async def journal_current(row):
+    return await pool.fetchval("""
+        SELECT EXISTS (
+            SELECT 1 FROM student_credentials c JOIN users u USING (telegram_id)
+            WHERE c.telegram_id=$1 AND c.journal_next=$2 AND u.status='approved'
+              AND (u.access_until IS NULL OR u.access_until>NOW())
+              AND (u.terms_accepted_at IS NOT NULL OR u.telegram_id=$3)
+        )
+    """, row["telegram_id"], row["journal_next"], int(os.getenv("OWNER_ID") or 0))
+
+
+async def update_journal(row, passes):
+    await pool.execute("""
+        UPDATE student_credentials SET journal_passes=$3
+        WHERE telegram_id=$1 AND journal_next=$2
+    """, row["telegram_id"], row["journal_next"], passes)

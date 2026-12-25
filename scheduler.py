@@ -20,6 +20,8 @@ from schedule import (
     get_today_schedule,
     lessons_due,
     format_lesson,
+    message_pages,
+    overlap_note,
     lesson_start,
     notification_key,
     lesson_title_and_teacher,
@@ -330,14 +332,15 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
     if not lessons:
         return False
 
-    body = "\n\n".join(
-        format_lesson(lesson, lang) for lesson in lessons
-    )
+    blocks = [texts["digest_title"], overlap_note(lessons, lang)]
+    blocks.extend(format_lesson(lesson, lang) for lesson in lessons)
 
     # Har bir universitet uchun o'z saytidagi jadval tugmasi
     keyboard = _sites_keyboard(lessons, lang)
 
-    await _send(bot, telegram_id, f"{texts['digest_title']}\n\n{body}", keyboard)
+    pages = message_pages(blocks)
+    for i, page in enumerate(pages):
+        await _send(bot, telegram_id, page, keyboard if i == len(pages)-1 else None)
 
     return True
 
@@ -509,7 +512,9 @@ async def send_started_lessons(bot, telegram_id, lang, cached_schedule, now):
         parts.append(texts["started_site_open_some"].format(titles=titles))
 
     try:
-        await _send(bot, telegram_id, "\n\n".join(parts), _sites_keyboard(lessons, lang))
+        pages = message_pages(parts)
+        for i, page in enumerate(pages):
+            await _send(bot, telegram_id, page, _sites_keyboard(lessons, lang) if i == len(pages)-1 else None)
 
     except (TelegramForbiddenError, asyncio.CancelledError):
         raise
