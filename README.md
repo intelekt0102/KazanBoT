@@ -89,8 +89,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - ⚙️ `/settings` — eslatmani yoqish/o'chirish, vaqtini tanlash
 - 🗑 `/disconnect` yoki «Tizimdan chiqish» — login-parol, ism va jadvalni bazadan to'liq o'chirish.
   `/disconnect` har qanday holatda ishlaydi (muddati tugagan, bloklangan ham o'chira oladi)
-- 📱 Asosiy menyu 4 qator: bugungi, hozirgi, ertangi, haftalik, monitoring, sozlamalar, admin bilan aloqa. Kirish/chiqish, yangilash, til va yordam «⚙️ Sozlamalar» ichida. Eski menyu tugmalari ham ishlaydi. Hech bir saytga ulanmagan foydalanuvchiga menyu bilan birga kirish tugmalari chiqadi.
-- 🔐 «Tizimga kirish/chiqish» tugmasi («⚙️ Sozlamalar» ichida, yoki `/connect`): ikkala sayt holatini ko'rsatadi; har biri uchun alohida «kirish» yoki «chiqish» tugmasi
+- 🔐 «Tizimga kirish/chiqish» tugmasi: ikkala sayt holatini ko'rsatadi; har biri uchun alohida «kirish» yoki «chiqish» tugmasi
 - 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
 - 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
 - 🇺🇿/🇷🇺 ikki til, administrator tasdig'i

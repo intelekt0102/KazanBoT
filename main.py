@@ -371,11 +371,7 @@ def language_keyboard():
 
 
 def main_keyboard(lang, user_id=None):
-    """
-    Asosiy menyu: kundalik tugmalar. Kirish/chiqish, yangilash, til va yordam — «⚙️ Sozlamalar» ichida
-    (settings_keyboard, «open:…»). Eski, katta menyu tugmalari ham ishlayveradi (MENU_BUTTON_KEYS).
-    Adminga (OWNER_ID) qo'shimcha «🛠 Admin panel» qatori.
-    """
+    """Asosiy menyu. Adminga (OWNER_ID) qo'shimcha «🛠 Admin panel» qatori."""
 
     texts = LANGUAGES[lang]
 
@@ -392,6 +388,14 @@ def main_keyboard(lang, user_id=None):
             [KeyboardButton(text=texts["monitor"])],
             [
                 KeyboardButton(text=texts["settings"]),
+                KeyboardButton(text=texts["refresh"])
+            ],
+            [
+                KeyboardButton(text=texts["help"]),
+                KeyboardButton(text=texts["connect"])
+            ],
+            [
+                KeyboardButton(text=texts["change_language"]),
                 KeyboardButton(text=texts["support"])
             ]
         ] + (
@@ -463,17 +467,6 @@ async def send_main_menu(message: Message, lang: str):
         texts["main_menu"],
         reply_markup=main_keyboard(lang, message.from_user.id)
     )
-    await offer_connect(message.from_user.id, lang)
-
-
-async def offer_connect(user_id, lang):
-    """Hali hech bir saytga ulanmagan foydalanuvchiga menyudan keyin kirish tugmalarini ko'rsatadi."""
-
-    if await database.has_any_account(user_id):
-        return
-
-    text, keyboard = await accounts_view(user_id, lang)
-    await bot.send_message(user_id, text, reply_markup=keyboard)
 
 
 def effective_status(user):
@@ -1022,7 +1015,6 @@ async def accept_terms_flow(user_id, reply):
         await notify_admin_new_user(user_id)
     elif status == "approved":
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=main_keyboard(lang, user_id))
-        await offer_connect(user_id, lang)
     else:
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
         await reply(
@@ -1400,7 +1392,6 @@ async def send_main_menu_for_user(telegram_id, lang):
         LANGUAGES[lang]["main_menu"],
         reply_markup=main_keyboard(lang, telegram_id)
     )
-    await offer_connect(telegram_id, lang)
 
 
 
@@ -2250,12 +2241,6 @@ def settings_keyboard(settings, lang):
             text=f"{texts['set_start']}: {'✅' if settings.get('start_alerts', True) else '❌'}",
             callback_data="set:start"
         )],
-        [InlineKeyboardButton(text=texts["connect"], callback_data="open:connect")],
-        [InlineKeyboardButton(text=texts["refresh"], callback_data="open:refresh")],
-        [
-            InlineKeyboardButton(text=texts["change_language"], callback_data="open:change_language"),
-            InlineKeyboardButton(text=texts["help"], callback_data="open:help"),
-        ],
     ])
 
 
@@ -3110,31 +3095,6 @@ async def menu_button_handler(message: Message, state: FSMContext):
     else:
         # Boshqa tildagi (eski) tugma nomi
         await send_greeting(message, lang)
-
-
-@dp.callback_query(F.data.in_({"open:connect", "open:refresh", "open:change_language", "open:help"}))
-async def open_section_callback(callback: CallbackQuery, state: FSMContext):
-    """«⚙️ Sozlamalar» ichidagi bo'limlar: xuddi menyudagi shu nomli tugma bosilgandek ishlaydi."""
-
-    await safe_answer(callback)
-
-    if not isinstance(callback.message, Message):
-        return  # xabar juda eski: Telegram uni bermaydi
-
-    user_id = callback.from_user.id
-    lang = await database.get_user_language(user_id)
-    lang = lang if lang in LANGUAGES else "uz"
-    key = callback.data.split(":")[1]
-
-    # Xabar muallifi — bot; ruxsat va jadval tugmani bosgan foydalanuvchi bo'yicha bo'lsin
-    message = callback.message.model_copy(
-        update={"from_user": callback.from_user, "text": LANGUAGES[lang][key]}
-    ).as_(callback.bot)
-
-    if key == "connect":
-        await start_connect_handler(message, state)
-    else:
-        await menu_button_handler(message, state)
 
 
 dp.message.register(receive_username_handler, ConnectStates.waiting_for_username)
