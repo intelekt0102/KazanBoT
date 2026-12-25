@@ -5,7 +5,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Ertangi dars",
         "settings": "⚙️ Sozlamalar",
         "loading": "⏳ Yuklanmoqda...",
-        "connect_first": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
+        "connect_first": "Avval «⚙️ Sozlamalar → 🔐 Tizimga kirish/chiqish» (/connect) tugmasi orqali universitet hisobingizga kiring.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
         "login_intro": "Darslar haqidagi ma’lumotlarni olish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
         "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
@@ -58,7 +58,7 @@ EXTRA_TEXTS = {
         ),
         "delete_yes": "✅ Ha, o‘chirish",
         "delete_no": "↩️ Bekor qilish",
-        "deleted": "✅ Ma’lumotlaringiz o‘chirildi. Qayta kirish uchun «🔐 Tizimga kirish/chiqish» tugmasini bosing.",
+        "deleted": "✅ Ma’lumotlaringiz o‘chirildi. Qayta kirish uchun «⚙️ Sozlamalar → 🔐 Tizimga kirish/chiqish» (/connect) tugmasini bosing.",
         "remind_in": "⏰ <b>Darsga {n} daqiqa qoldi</b>",
         "remind_started": "🔔 <b>Dars vaqti boshlandi</b>",
         "remind_site_open": "🟢 <i>Saytda dars ochilgan.</i>",
@@ -83,13 +83,13 @@ EXTRA_TEXTS = {
         ),
         "logged_out": (
             "✅ Tizimdan chiqdingiz. Qayta kirish uchun "
-            "«🔐 Tizimga kirish/chiqish» tugmasini bosing."
+            "«⚙️ Sozlamalar → 🔐 Tizimga kirish/chiqish» (/connect) tugmasini bosing."
         ),
         "auth_failed": (
             "⚠️ Universitet sayti login yoki parolingizni qabul qilmadi, "
             "shuning uchun jadvalingiz yangilanmayapti. Eslatmalar oxirgi saqlangan jadval "
             "bo‘yicha keladi — u eskirgan bo‘lishi mumkin.\n\n"
-            "«🔐 Tizimga kirish/chiqish» tugmasi orqali tizimdan chiqib, qayta kiring."
+            "«⚙️ Sozlamalar → 🔐 Tizimga kirish/chiqish» (/connect) tugmasi orqali tizimdan chiqib, qayta kiring."
         ),
         "choose_uni": "🔐 Qaysi universitet saytiga kirasiz?",
         "uni_on": "✅ ulangan",
@@ -129,7 +129,7 @@ EXTRA_TEXTS = {
         "auth_failed_uni1": (
             "⚠️ <b>uz.do-kazankiu.ru</b> sayti login yoki parolingizni qabul qilmadi, shu saytdagi "
             "darslar yangilanmayapti (do-kazankiu.ru darslari ishlashda davom etadi).\n\n"
-            "«🔐 Tizimga kirish/chiqish» orqali uz.do-kazankiu.ru dan chiqib, qayta kiring."
+            "«⚙️ Sozlamalar → 🔐 Tizimga kirish/chiqish» (/connect) orqali uz.do-kazankiu.ru dan chiqib, qayta kiring."
         ),
         "join_removed": "Bu tugma endi ishlamaydi: bot dars havolasini bermaydi. Darsga universitet saytidagi jadval orqali kiring.",
         "now": "🟢 Hozirgi darslar",
@@ -238,7 +238,7 @@ EXTRA_TEXTS = {
         "returned_ok": (
             "✅ Admin tasdiqladi — botdan yana foydalanishingiz mumkin.\n\n"
             "🗓 Foydalanish muddati: <b>{value}</b>\n\n"
-            "Jadvalni ko‘rish uchun «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet saytiga qayta kiring."
+            "Jadvalni ko‘rish uchun «⚙️ Sozlamalar → 🔐 Tizimga kirish/chiqish» (/connect) tugmasi orqali universitet saytiga qayta kiring."
         ),
         "renew_sent": "✅ So‘rovingiz adminga yuborildi. Javobni kuting.",
         "renew_wait": "⏳ So‘rovingiz allaqachon yuborilgan. Admin javobini kuting.",
@@ -269,7 +269,7 @@ EXTRA_TEXTS = {
         "tomorrow": "⏭ Занятия на завтра",
         "settings": "⚙️ Настройки",
         "loading": "⏳ Загрузка...",
-        "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
+        "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «⚙️ Настройки → 🔐 Вход/выход» (/connect).",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
         "login_intro": "Чтобы получать информацию о занятиях, необходимо подключиться к вашему личному профилю на сайте uz.do-kazankiu.ru!",
         "need_admin_approval": "Сначала необходимо дождаться одобрения администратора.",
@@ -322,7 +322,7 @@ EXTRA_TEXTS = {
         ),
         "delete_yes": "✅ Да, удалить",
         "delete_no": "↩️ Отмена",
-        "deleted": "✅ Ваши данные удалены. Чтобы войти снова, нажмите «🔐 Вход/выход».",
+        "deleted": "✅ Ваши данные удалены. Чтобы войти снова, нажмите «⚙️ Настройки → 🔐 Вход/выход» (/connect).",
         "remind_in": "⏰ <b>Занятие начнётся через {n} мин.!</b>",
         "remind_started": "🔔 <b>Начало занятия по расписанию</b>",
         "remind_site_open": "🔓 <i>Занятие на сайте открыто.</i>",
@@ -347,12 +347,12 @@ EXTRA_TEXTS = {
         ),
         "logged_out": (
             "✅ Вы вышли из системы. Чтобы войти снова, нажмите "
-            "«🔐 Вход/выход»."
+            "«⚙️ Настройки → 🔐 Вход/выход» (/connect)."
         ),
         "auth_failed": (
             "⚠️ Портал не принял ваш логин или пароль, поэтому расписание не обновляется. "
             "Напоминания приходят по последнему сохранённому расписанию — оно может быть устаревшим.\n\n"
-            "Нажмите «🔐 Вход/выход», выйдите из системы и войдите заново."
+            "Нажмите «⚙️ Настройки → 🔐 Вход/выход» (/connect), выйдите из системы и войдите заново."
         ),
         "choose_uni": "🔐 На какой сайт университета вы хотите войти?",
         "uni_on": "✅ подключён",
@@ -392,7 +392,7 @@ EXTRA_TEXTS = {
         "auth_failed_uni1": (
             "⚠️ Сайт <b>uz.do-kazankiu.ru</b> не принял ваш логин или пароль, занятия с этого сайта "
             "не обновляются (занятия do-kazankiu.ru продолжают работать).\n\n"
-            "Через «🔐 Вход/выход» выйдите с uz.do-kazankiu.ru и войдите снова."
+            "Через «⚙️ Настройки → 🔐 Вход/выход» (/connect) выйдите с uz.do-kazankiu.ru и войдите снова."
         ),
         "join_removed": "Эта кнопка больше не работает: бот не выдаёт ссылки на занятия. Заходите на занятие через расписание на сайте университета.",
         "now": "🟢 Текущие занятия",
@@ -500,7 +500,7 @@ EXTRA_TEXTS = {
         "returned_ok": (
             "✅ Администратор подтвердил — вы снова можете пользоваться ботом.\n\n"
             "🗓 Срок доступа: <b>{value}</b>\n\n"
-            "Чтобы видеть расписание, снова войдите на сайт университета кнопкой «🔐 Вход/выход»."
+            "Чтобы видеть расписание, снова войдите на сайт университета кнопкой «⚙️ Настройки → 🔐 Вход/выход» (/connect)."
         ),
         "renew_sent": "✅ Запрос отправлен администратору. Ожидайте ответа.",
         "renew_wait": "⏳ Запрос уже отправлен. Ожидайте ответа администратора.",
