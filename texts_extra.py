@@ -162,7 +162,7 @@ EXTRA_TEXTS = {
         "support_reply_btn": "↩️ Javob yozish",
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
-            "👋 Assalomu alaykum, Qozon Islom universitetining dars jadvali haqida ma’lumot beruvchi botiga xush kelibsiz."
+            "👋 Assalomu alaykum, Qozon Islom universitetining dars jadvallari bo‘yicha ma’lumot beruvchi botga xush kelibsiz."
         ),
         "terms_renew_link": "foydalanish shartlarini",
         "first_uni1": "🇺🇿 O‘zbek platformasiga kirish",
