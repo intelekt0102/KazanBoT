@@ -185,6 +185,7 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
 - 30 daqiqada 5 marta xato login-parol — vaqtincha to'xtatiladi (`LOGIN_FAIL_LIMIT`). Urinishlar `login_failures` jadvalida (qayta ishga tushsa ham saqlanadi, 1 kundan keyin o'chadi).
 - Ulanish `database.save_connection` da BITTA tranzaksiyada saqlanadi: login-parol, jadval, birinchi ulanish va bepul hafta, `terms_accepted_at`. Biror qadam xato bersa yoki shu orada admin bloklagan bo'lsa — hech narsa saqlanmaydi.
 - Admin «⏹ Muddatni hozir tugatish» bossa (`users.trial_closed`), ulanmagan foydalanuvchi bepul haftani qayta ololmaydi. Admin yangi muddat bersa — qayta ochiladi.
+- Bir martalik (`bot_settings.connected_at_backfill_left`): botni bloklab ketgan, muddatli eski foydalanuvchilar «ulangan» deb belgilanadi — qaytganda bepul hafta qayta berilmaydi.
 - `users.offer_accepted_at` — ofertaga rozilik: admin pullik muddat (1 oy va undan ko'p) berganda yoziladi, kartochkada ko'rinadi. `terms_accepted_at` endi «foydalanishni boshladi» belgisi.
 - Login/parol kutilayotganda buyruqlar (/support, /admin va h.k.) parol deb olinmaydi: bu holat handlerlari barcha buyruqlardan keyin ro'yxatga olingan, noma'lum «/...» ham saytga yuborilmaydi.
 - «📣 Hammaga xabar» da «🔌 Ulanmaganlarga» tanlovi: /start bosib, saytga ulanmaganlar.

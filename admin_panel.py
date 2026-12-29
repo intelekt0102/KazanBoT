@@ -47,8 +47,8 @@ def status_icon(row, status=None):
     if status == "left":
         return LEFT_ICONS.get(_field(row, "left_reason"), STATUS_ICONS["left"])
 
-    if status == "pending" and _field(row, "left_reason"):
-        return "🔄"   # qaytgan, tasdiq kutmoqda
+    if status == "pending" and _field(row, "left_reason") and _field(row, "access_period"):
+        return "🔄"   # qaytgan, tasdiq kutmoqda (muddati bo'lmaganlar — oddiy yangi foydalanuvchi)
 
     return STATUS_ICONS.get(status, "•")
 
@@ -59,7 +59,7 @@ def status_name(row, status=None):
     if status == "left":
         return LEFT_NAMES.get(_field(row, "left_reason"), STATUS_NAMES["left"])
 
-    if status == "pending" and _field(row, "left_reason"):
+    if status == "pending" and _field(row, "left_reason") and _field(row, "access_period"):
         return "qaytdi, tasdiq kutmoqda"
 
     return STATUS_NAMES.get(status, status)

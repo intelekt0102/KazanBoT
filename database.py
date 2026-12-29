@@ -199,6 +199,18 @@ async def connect_db():
             )
         """)
 
+        # Bir martalik: avval botdan foydalanib, botni bloklab ketgan (login-paroli o'chirilgan) muddatli
+        # foydalanuvchilar ham «ulangan» deb belgilanadi — qaytib kirganda bepul hafta qayta berilmasin
+        if not await conn.fetchval("SELECT 1 FROM bot_settings WHERE key = 'connected_at_backfill_left'"):
+            await conn.execute("""
+                UPDATE users SET connected_at = COALESCE(left_at, created_at, NOW())
+                WHERE connected_at IS NULL AND left_at IS NOT NULL AND access_period IS NOT NULL
+            """)
+            await conn.execute("""
+                INSERT INTO bot_settings (key, value) VALUES ('connected_at_backfill_left', '1')
+                ON CONFLICT (key) DO NOTHING
+            """)
+
     print("PostgreSQL bilan aloqa o'rnatildi!")
 
 

@@ -1608,8 +1608,18 @@ async def note_login_failure(user_id):
 
 
 async def finish_connect(message: Message, user_id, lang, first, trial_until):
-    """Ulanish tugadi: menyu; birinchi marta bo'lsa — bepul hafta haqida va darhol haftalik jadval."""
+    """Ulanish tugadi (hammasi saqlangan): menyu; birinchi marta bo'lsa — bepul hafta, haftalik jadval va taklif."""
 
+    try:
+        await _finish_connect(message, user_id, lang, first, trial_until)
+    except TelegramForbiddenError:
+        raise
+    except Exception:
+        # Ulanish saqlangan — bu yerdagi xato «ulanib bo'lmadi» deb ko'rsatilmaydi
+        logger.exception("Ulanishdan keyingi xabarlarni yuborib bo'lmadi. ID: %s", user_id)
+
+
+async def _finish_connect(message: Message, user_id, lang, first, trial_until):
     texts = LANGUAGES[lang]
     text = texts["main_menu"]
 
@@ -2027,7 +2037,12 @@ async def receive_password_handler(
             )
         except database.AccessChanged:
             await state.clear()
-            await status_message.delete()
+
+            try:
+                await status_message.delete()
+            except Exception:
+                pass
+
             await show_access_status(message, effective_status(await database.get_user(user_id)), lang)
             return
 
@@ -2136,7 +2151,12 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
 
     except database.AccessChanged:
         await state.clear()
-        await status_message.delete()
+
+        try:
+            await status_message.delete()
+        except Exception:
+            pass
+
         await show_access_status(message, effective_status(await database.get_user(user_id)), lang)
         return
 
@@ -3306,7 +3326,10 @@ async def menu_button_handler(message: Message, state: FSMContext):
         # Hali ulanmagan foydalanuvchi ham tilni almashtira oladi (admin tasdig'i kerak emas)
         user = await database.get_user(user_id)
 
-        if user and await may_connect(user):
+        if (
+            user and not user.get("connected_at") and await may_connect(user)
+            and not await database.has_any_account(user_id)
+        ):
             if is_state(await state.get_state(), SupportStates.chatting):
                 await leave_flow(message, state, user["language"] if user["language"] in LANGUAGES else "uz")
 
