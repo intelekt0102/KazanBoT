@@ -1,11 +1,8 @@
 import os
-import json
 import asyncio
 import logging
-import time
 
-from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta
 from html import escape
 
 from portal import (
@@ -15,7 +12,6 @@ from portal import (
 from schedule import (
     parse_schedule,
     schedule_blocks, message_pages,
-    holiday_text,
     day_notice,
     marks_text,
     format_lesson,
@@ -519,8 +515,8 @@ def trial_end():
 async def may_connect(user):
     """
     Saytga ulana oladimi: faol; yangi (hali muddati yo'q) — bepul hafta ulanganda boshlanadi; yoki 1 haftasi
-    hech qachon ulanmasdan o'tib ketgan. Admin tasdig'i kerak emas. Bir xil qoida: database._UNCONNECTED,
-    database.mark_connected. Bloklangan, rad etilgan va qaytgan (admin kutayotgan) foydalanuvchi — yo'q.
+    hech qachon ulanmasdan o'tib ketgan. Admin tasdig'i kerak emas. Bir xil qoida: database._MAY_CONNECT,
+    database.save_connection. Bloklangan, rad etilgan va qaytgan (admin kutayotgan) foydalanuvchi — yo'q.
     """
 
     status = effective_status(user)
@@ -533,6 +529,7 @@ async def may_connect(user):
 
     return (
         status == "expired" and user.get("access_period") == TRIAL_PERIOD and not user.get("connected_at")
+        and not user.get("trial_closed")   # admin muddatni ataylab tugatgan bo'lsa — yo'q
         and not await database.has_any_account(user["telegram_id"])
     )
 
@@ -1593,27 +1590,21 @@ def first_menu_keyboard(lang, uni=1):
 FIRST_UNI_LABELS = {LANGUAGES[_l][f"first_uni{_u}"]: _u for _l in LANGUAGES for _u in (1, 2)}
 
 
-# Endi admin tasdig'isiz ham ulanish mumkin: bot orqali parol tanlab ko'rishning oldi olinadi
+# Endi admin tasdig'isiz ham ulanish mumkin: bot orqali parol tanlab ko'rishning oldi olinadi.
+# Urinishlar bazada (login_failures) — bot qayta ishga tushsa ham yo'qolmaydi.
 LOGIN_FAIL_LIMIT = 5
 LOGIN_FAIL_WINDOW = 30 * 60   # soniya
-_login_failures = {}          # telegram_id -> xato urinishlar vaqti (time.monotonic)
 
 
-def recent_login_failures(user_id):
-    since = time.monotonic() - LOGIN_FAIL_WINDOW
-    recent = [moment for moment in _login_failures.get(user_id, []) if moment > since]
-
-    if recent:
-        _login_failures[user_id] = recent
-    else:
-        _login_failures.pop(user_id, None)
-
-    return len(recent)
+async def recent_login_failures(user_id):
+    return await database.count_login_failures(user_id, LOGIN_FAIL_WINDOW)
 
 
-def note_login_failure(user_id):
-    recent_login_failures(user_id)
-    _login_failures.setdefault(user_id, []).append(time.monotonic())
+async def note_login_failure(user_id):
+    try:
+        await database.add_login_failure(user_id)
+    except Exception:
+        logger.exception("Xato urinishni saqlab bo'lmadi. ID: %s", user_id)
 
 
 async def finish_connect(message: Message, user_id, lang, first, trial_until):
@@ -1675,7 +1666,7 @@ class UserChat:
         return await bot.send_photo(self.user_id, photo, **kwargs)
 
 
-async def start_first_login(user_id, lang, uni=1, restart=False):
+async def start_first_login(user_id, lang, uni=None, restart=False):
     """
     Hali hech bir saytga ulanmagan foydalanuvchi: rasm + izoh va email so'rovi o'zi chiqadi («Tizimga kirish»
     tugmasini izlab yurmasin). Admin bilan suhbatga xalaqit bermaydi. restart=True — foydalanuvchining o'zi
@@ -1696,6 +1687,11 @@ async def start_first_login(user_id, lang, uni=1, restart=False):
 
     if current is not None and not (restart and current.startswith("ConnectStates:")):
         return
+
+    if uni is None:
+        # Masalan, til almashtirildi: foydalanuvchi tanlagan platforma (rus) saqlanadi
+        uni = (await state.get_data()).get("uni") if current else None
+        uni = uni if uni in (1, 2) else 1
 
     await begin_login(
         UserChat(user_id), state, lang, uni, first=True
@@ -1887,10 +1883,6 @@ async def receive_username_handler(
         await state.clear()
         return
 
-    # Foydalanishni boshladi: bot ishlashi uchun belgi (shartlar obunani uzaytirishda qabul qilinadi)
-    if not await has_accepted_terms(user_id):
-        await database.accept_terms(user_id)
-
     await state.update_data(
         portal_username=username
     )
@@ -1924,6 +1916,16 @@ async def receive_password_handler(
         await message.answer(
             LANGUAGES[lang]["send_text"]
         )
+        return
+
+    # Noma'lum «/buyruq» parol emas: saytga yuborilmaydi, xato urinish ham hisoblanmaydi
+    if message.text.startswith("/"):
+        await state.clear()
+        approved = await get_approved_lang(message)
+
+        if approved:
+            await send_greeting(message, approved)
+
         return
 
     password = message.text
@@ -1966,7 +1968,7 @@ async def receive_password_handler(
 
             return
 
-    if recent_login_failures(user_id) >= LOGIN_FAIL_LIMIT:
+    if await recent_login_failures(user_id) >= LOGIN_FAIL_LIMIT:
         await state.clear()
         await message.answer(LANGUAGES[lang]["login_limit"])
         return
@@ -2017,23 +2019,19 @@ async def receive_password_handler(
             )
             return
 
-        # 3. Birinchi ulanish bo'lsa bepul hafta boshlanadi; login va parolni shifrlab bazaga saqlaymiz
-        first, trial_until = await database.mark_connected(user_id, trial_end())
+        # 3. Login-parol (shifrlangan), jadval va birinchi ulanishdagi bepul hafta — bitta tranzaksiyada:
+        #    biror qadam xato bersa yoki shu orada admin bloklagan bo'lsa, hech narsa saqlanmaydi
+        try:
+            first, trial_until = await database.save_connection(
+                user_id, trial_end(), kiu=(username, password, schedule, lang)
+            )
+        except database.AccessChanged:
+            await state.clear()
+            await status_message.delete()
+            await show_access_status(message, effective_status(await database.get_user(user_id)), lang)
+            return
 
-        await database.save_student_credentials(
-            telegram_id=user_id,
-            username=username,
-            password=password
-        )
-
-        # 4. Olingan jadvalni ham bazaga saqlaymiz
-        await database.save_student_schedule(
-            user_id,
-            schedule,
-            lang
-        )
-
-        # 5. Jarayonni yakunlaymiz
+        # 4. Jarayonni yakunlaymiz
         await state.clear()
 
         await status_message.edit_text(
@@ -2052,7 +2050,7 @@ async def receive_password_handler(
         await finish_connect(message, user_id, lang, first, trial_until)
 
     except PortalAuthenticationError:
-        note_login_failure(user_id)
+        await note_login_failure(user_id)
 
         # Login yoki parol portal tomonidan qabul qilinmadi
         logger.warning(
@@ -2094,7 +2092,7 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
         info, events = await moodle_portal.connect(username, password)
 
     except moodle_portal.MoodleAuthenticationError:
-        note_login_failure(user_id)
+        await note_login_failure(user_id)
         logger.warning("do-kazankiu.ru login/parolni qabul qilmadi. ID: %s", user_id)
         await status_message.edit_text(texts["wrong_credentials"])
 
@@ -2122,19 +2120,25 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
     group_name = ", ".join(group["name"] for group in info["groups"])
 
     try:
-        first, trial_until = await database.mark_connected(user_id, trial_end())
-
-        await database.save_moodle_account(
-            user_id, username, password,
-            info.get("full_name"), group_name,
-            info["schedule_url"], info["calendar_ids"],
+        # Hisob, kalendar va birinchi ulanishdagi bepul hafta — bitta tranzaksiyada (1-saytdagidek)
+        first, trial_until = await database.save_connection(
+            user_id, trial_end(),
+            moodle=(
+                username, password, info.get("full_name"), group_name,
+                info["schedule_url"], info["calendar_ids"], moodle_portal.serialize_events(events),
+            ),
         )
-        await database.save_moodle_events(user_id, moodle_portal.serialize_events(events))
 
         first_name = moodle_portal.first_name_from_full(info.get("full_name"))
 
         if first_name and not await database.get_portal_first_name(user_id):
             await database.set_portal_first_name(user_id, first_name)
+
+    except database.AccessChanged:
+        await state.clear()
+        await status_message.delete()
+        await show_access_status(message, effective_status(await database.get_user(user_id)), lang)
+        return
 
     except Exception:
         logger.exception("do-kazankiu.ru hisobini saqlashda xatolik. ID: %s", user_id)
@@ -2995,7 +2999,8 @@ async def stats_command(message: Message):
         "📊 <b>Statistika</b>\n\n"
         f"👥 Jami: {sum(by_status.values())}\n"
         f"✅ Tasdiqlanganlar: {by_status.get('approved', 0)}\n"
-        f"⏳ Hali ulanmagan: {by_status.get('pending', 0)}\n"
+        f"🔌 Hali saytga ulanmagan: {stats.get('unconnected', 0)}\n"
+        f"🔄 Qaytgan, tasdiq kutmoqda: {stats.get('returned', 0)}\n"
         f"❌ Rad etilganlar: {by_status.get('rejected', 0)}\n"
         f"🚫 Bloklanganlar: {by_status.get('blocked', 0)}\n"
         f"⌛ Muddati tugaganlar: {by_status.get('expired', 0)}\n"
@@ -3302,7 +3307,10 @@ async def menu_button_handler(message: Message, state: FSMContext):
         user = await database.get_user(user_id)
 
         if user and await may_connect(user):
-            await leave_flow(message, state, user["language"] if user["language"] in LANGUAGES else "uz")
+            if is_state(await state.get_state(), SupportStates.chatting):
+                await leave_flow(message, state, user["language"] if user["language"] in LANGUAGES else "uz")
+
+            # Login kiritish holati (tanlangan platforma) saqlanadi: til tanlangach shu platformadan davom etadi
             await message.answer("Tilni tanlang / Выберите язык:", reply_markup=language_keyboard())
             return
 
@@ -3377,8 +3385,6 @@ async def menu_button_handler(message: Message, state: FSMContext):
         await send_greeting(message, lang)
 
 
-dp.message.register(receive_username_handler, ConnectStates.waiting_for_username)
-dp.message.register(receive_password_handler, ConnectStates.waiting_for_password)
 
 
 # ==========================================
@@ -3691,7 +3697,6 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
         if await database.forget_user(target):
             # Xotiradagi izlari ham: yarim qolgan login, xato urinishlar, admin so'rovi vaqti
             await dp.fsm.get_context(bot, chat_id=target, user_id=target).clear()
-            _login_failures.pop(target, None)
             _admin_notified.pop(target, None)
             text = f"✅ <code>{target}</code> endi yangi foydalanuvchi. O'sha akkauntdan /start bosing."
         else:
@@ -3874,6 +3879,12 @@ async def support_callback(callback: CallbackQuery, state: FSMContext):
         return
 
     await safe_answer(callback)
+
+
+# Login/parol kutilayotgan holat: barcha buyruq va tugma handlerlaridan KEYIN ro'yxatga olinadi —
+# /support, /admin kabi buyruq parol deb universitet saytiga yuborilmasin
+dp.message.register(receive_username_handler, ConnectStates.waiting_for_username)
+dp.message.register(receive_password_handler, ConnectStates.waiting_for_password)
 
 
 @dp.message(F.text)

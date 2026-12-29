@@ -239,7 +239,57 @@ async def check_changes(telegram_id, lang, cached, now, on_site1, on_site2, send
         await database.save_schedule_snapshot(telegram_id, date, cache_lang, sources, snapshot)
         _seen[(telegram_id, date)] = fingerprint
 
-    # Bugundan shu haftaning yakshanbasigacha (keyingi hafta saqlangan jadvalda yo'q)
+    try:
+        await _collect_changes(telegram_id, lang, schedule, cache_lang, sources, today, now, found, remember)
+    except Exception:
+        # Masalan, keyingi kunni tekshirayotganda baza uzildi: oldingi kunlar uchun olingan belgilar bo'shatiladi,
+        # aks holda ular yuborilmagan bo'lsa ham keyingi tekshiruvda «yuborilgan» deb o'tkazib yuboriladi
+        for item in found:
+            try:
+                await database.release_notification(telegram_id, "change", item[1])
+            except Exception:
+                logger.warning("Jadval o'zgarishi belgisini bo'shatib bo'lmadi (ID: %s)", telegram_id)
+        raise
+
+    # Bir necha kun birdan o'zgarsa — bitta xabar (juda uzun bo'lsa bo'linadi)
+    groups = []
+
+    for item in found:
+        if groups and sum(len(other[2]) + 2 for other in groups[-1]) + len(item[2]) <= MAX_MESSAGE:
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+
+    footer = "\n\n" + _texts(lang)["change_footer"]
+
+    sent = 0   # shuncha guruh yuborildi
+
+    try:
+        for group in groups:
+            await send(
+                "\n\n".join(item[2] for item in group) + footer,
+                [lesson for item in group for lesson in item[3]],
+            )
+            sent += 1
+
+            for date, _, _, _, snapshot, fingerprint in group:
+                await remember(date, snapshot, fingerprint)
+
+    except Exception:
+        # Yuborilmaganlar keyingi tekshiruvda qayta yuborilsin (yuborilgani takrorlanmaydi)
+        for item in (item for rest in groups[sent:] for item in rest):
+            try:
+                await database.release_notification(telegram_id, "change", item[1])
+            except Exception:
+                logger.warning("Jadval o'zgarishi belgisini bo'shatib bo'lmadi (ID: %s)", telegram_id)
+        raise
+
+    return len(groups)
+
+
+async def _collect_changes(telegram_id, lang, schedule, cache_lang, sources, today, now, found, remember):
+    """Bugundan shu haftaning yakshanbasigacha (keyingi hafta saqlangan jadvalda yo'q) o'zgargan kunlar -> found."""
+
     for offset in range(7 - today.weekday()):
         date = today + timedelta(days=offset)
         day = _find_day(schedule, date)
@@ -273,35 +323,6 @@ async def check_changes(telegram_id, lang, cached, now, on_site1, on_site2, send
             "Jadval o'zgardi (ID: %s, %s): -%s +%s ~%s",
             telegram_id, date, len(changes["removed"]), len(changes["added"]), len(changes["moved"]),
         )
-
-    # Bir necha kun birdan o'zgarsa — bitta xabar (juda uzun bo'lsa bo'linadi)
-    groups = []
-
-    for item in found:
-        if groups and sum(len(other[2]) + 2 for other in groups[-1]) + len(item[2]) <= MAX_MESSAGE:
-            groups[-1].append(item)
-        else:
-            groups.append([item])
-
-    footer = "\n\n" + _texts(lang)["change_footer"]
-
-    for index, group in enumerate(groups):
-        try:
-            await send(
-                "\n\n".join(item[2] for item in group) + footer,
-                [lesson for item in group for lesson in item[3]],
-            )
-
-        except Exception:
-            # Yuborilmaganlar keyingi tekshiruvda qayta yuborilsin
-            for item in (item for rest in groups[index:] for item in rest):
-                await database.release_notification(telegram_id, "change", item[1])
-            raise
-
-        for date, _, _, _, snapshot, fingerprint in group:
-            await remember(date, snapshot, fingerprint)
-
-    return len(groups)
 
 
 def forget_old(today):

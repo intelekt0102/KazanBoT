@@ -113,8 +113,9 @@ def stats_text(stats, uni1_label, uni2_label):
         "📊 <b>Statistika</b>\n\n"
         f"👥 Jami: {sum(by_status.values())}\n"
         f"✅ Faol: {by_status.get('approved', 0)}\n"
-        f"⏳ /start bosgan, ulanmagan: {by_status.get('pending', 0)}\n"
-        f"⌛ Muddati tugagan: {by_status.get('expired', 0)}\n"
+        f"🔌 Hali saytga ulanmagan: {stats.get('unconnected', 0)}\n"
+        + (f"🔄 Qaytgan, tasdig'ingizni kutmoqda: {stats['returned']}\n" if stats.get("returned") else "")
+        + f"⌛ Muddati tugagan: {by_status.get('expired', 0)}\n"
         f"🚫 Bloklangan: {by_status.get('blocked', 0)}\n"
         f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n"
         f"📵 Botni bloklagan: {left.get('blocked', 0)}\n"
@@ -269,6 +270,11 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
 
     if created:
         lines.append(f"📅 Ro'yxatdan o'tgan: {created.astimezone(access.TZ):%d.%m.%Y}")
+
+    offer = _field(user, "offer_accepted_at")
+
+    if offer:
+        lines.append(f"📄 Ofertaga rozi (obuna uzaytirilgan): {offer.astimezone(access.TZ):%d.%m.%Y}")
 
     left_at = _field(user, "left_at")
 
