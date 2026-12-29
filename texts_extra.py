@@ -183,7 +183,7 @@ EXTRA_TEXTS = {
         "trial_started": (
             "🎁 <b>1 haftalik bepul foydalanish boshlandi!</b>\n"
             "🗓 {date} gacha\n\n"
-            "Bepul muddat tugagach pullik obuna sotib olishingiz mumkin."
+            "Bepul muddat tugagach, pullik obuna sotib olishingiz mumkin."
         ),
         "pending": "⏳ So‘rovingiz adminga yuborildi. Admin tasdiqlagach, bot yana ishlaydi.",
         "pay_card": "💳 Karta: <code>{card}</code>",
