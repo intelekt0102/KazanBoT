@@ -1685,6 +1685,12 @@ async def start_first_login(user_id, lang, uni=1, restart=False):
     if user_id == OWNER_ID or await database.has_any_account(user_id):
         return
 
+    user = await database.get_user(user_id)
+
+    # Avval ulangan, keyin o'zi chiqib ketgan: asosiy menyusi qoladi («🔐 Tizimga kirish/chiqish» orqali kiradi)
+    if not user or user.get("connected_at"):
+        return
+
     state = dp.fsm.get_context(bot, chat_id=user_id, user_id=user_id)
     current = await state.get_state()
 
