@@ -164,9 +164,7 @@ EXTRA_TEXTS = {
         "intro": (
             "👋 Assalomu alaykum, Qozon Islom universitetining dars jadvali haqida ma’lumot beruvchi botiga xush kelibsiz."
         ),
-        # Rasm ostida, shartlarni hali qabul qilmaganlarga ({link} — bosiladigan so'zlar)
-        "terms_line": "<i>Bot norasmiy. Davom etsangiz, {link} rozisiz.</i>",
-        "terms_line_link": "foydalanish shartlariga",
+        "terms_renew_link": "foydalanish shartlarini",
         "first_uni1": "🇺🇿 O‘zbek platformasi (uz.do-kazankiu.ru)",
         "first_uni2": "🇷🇺 Rus platformasi (do-kazankiu.ru)",
         "offer_uni2": (
@@ -226,7 +224,8 @@ EXTRA_TEXTS = {
             "• 6 oy — 69 000 so‘m\n"
             "• 1 yil — 119 000 so‘m <i>(eng foydali)</i>\n\n"
             "Uzaytirish uchun to‘lovni <code>{card}</code> kartaga o‘tkazib, chekni "
-            "«💬 Admin bilan aloqa» orqali yuboring."
+            "«💬 Admin bilan aloqa» orqali yuboring.\n\n"
+            "📄 <i>Obunani uzaytirsangiz, {terms} (ommaviy ofertani) qabul qilgan bo‘lasiz.</i>"
         ),
         "expired": (
             "🙏 Botdan foydalanganingiz uchun rahmat!\n\n"
@@ -242,6 +241,7 @@ EXTRA_TEXTS = {
             "1️⃣ Narxni <code>{card}</code> kartaga o‘tkazing\n"
             "2️⃣ Chekni «💬 Admin bilan aloqa» orqali yuboring\n"
             "3️⃣ Admin muddatingizni uzaytiradi va bot yana ishlay boshlaydi\n\n"
+            "📄 <i>Obunani uzaytirsangiz, {terms} (ommaviy ofertani) qabul qilgan bo‘lasiz.</i>\n\n"
             "Savollaringiz bo‘lsa, bemalol yozing 😊"
         ),
         "renew_btn": "📨 Uzaytirishni so‘rash",
@@ -446,8 +446,7 @@ EXTRA_TEXTS = {
         "intro": (
             "👋 Ассаляму алейкум! Добро пожаловать в бот с информацией о расписании занятий Казанского исламского университета."
         ),
-        "terms_line": "<i>Бот неофициальный. Продолжая, вы соглашаетесь с {link}.</i>",
-        "terms_line_link": "условиями использования",
+        "terms_renew_link": "условия использования (публичную оферту)",
         "first_uni1": "🇺🇿 Узбекская платформа (uz.do-kazankiu.ru)",
         "first_uni2": "🇷🇺 Русская платформа (do-kazankiu.ru)",
         "offer_uni2": (
@@ -506,7 +505,8 @@ EXTRA_TEXTS = {
             "• 6 месяцев — 69 000 сум\n"
             "• 1 год — 119 000 сум <i>(выгоднее всего)</i>\n\n"
             "Чтобы продлить, переведите оплату на карту <code>{card}</code> и отправьте чек через "
-            "«💬 Связь с админом»."
+            "«💬 Связь с админом».\n\n"
+            "📄 <i>Продлевая подписку, вы принимаете {terms}.</i>"
         ),
         "expired": (
             "🙏 Спасибо, что пользуетесь ботом!\n\n"
@@ -521,6 +521,7 @@ EXTRA_TEXTS = {
             "1️⃣ Переведите оплату на карту <code>{card}</code>\n"
             "2️⃣ Отправьте чек через «💬 Связь с админом»\n"
             "3️⃣ Администратор продлит доступ, и бот снова заработает\n\n"
+            "📄 <i>Продлевая подписку, вы принимаете {terms}.</i>\n\n"
             "Если есть вопросы — пишите, будем рады помочь 😊"
         ),
         "renew_btn": "📨 Запросить продление",

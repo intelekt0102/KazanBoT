@@ -94,8 +94,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
 - 🇺🇿/🇷🇺 ikki til
 - 👋 Ilk /start: salom, rasm va email so'rovi — batafsil pastda, «Yangi foydalanuvchi tartibi».
-- 📄 Foydalanish shartlari: rasm ostidagi qatorda havola (`OFFER_URL`, `/oferta`); email yuborilsa — qabul qilingan
-  (`users.terms_accepted_at`). Avval ulangan, lekin rozilik bermaganlardan «Ha, roziman» bir marta so'raladi.
+- 📄 Foydalanish shartlari: obuna xabarlarida havola (`OFFER_URL`, `/oferta`) — uzaytirilsa, qabul qilingan. Avval ulangan, lekin rozilik bermaganlardan «Ha, roziman» bir marta so'raladi.
 - 🛠 Admin panel (faqat adminning menyusida «🛠 Admin panel» tugmasi yoki `/admin`; `admin_panel.py`):
   📊 Statistika · 👥 Foydalanuvchilar (10 tadan, sahifalab) · 🔌 Ulanmaganlar · ⌛ Muddati tugayotganlar (7 kun ichida
   va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (matn, video, rasm yoki fayl izohi bilan; oldin ko'rib, kimga yuborishni tanlab: ✅ faollarga, ⌛ muddati tugaganlarga 👥 ikkalasiga yoki 🔌 ulanmaganlarga). `/broadcast` buyrug'i — faqat faollarga matn.
@@ -171,9 +170,10 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
 
 ## Yangi foydalanuvchi tartibi (admin tasdig'isiz)
 
-1. /start → salom, rasm (ostida «Bot norasmiy. Davom etsangiz, foydalanish shartlariga rozisiz») va «📧 Emailingizni kiriting:».
+1. /start → salom, rasm va «📧 Emailingizni kiriting:». Boshida shartlar ko'rsatilmaydi.
    So'rov ostida: boshqa platforma tugmasi. Pastki menyuda: «🌐 Tilni o'zgartirish» va «💬 Admin bilan aloqa». Boshlang'ich til — o'zbekcha.
-2. Email yuborilganda shartlar qabul qilingan hisoblanadi (`terms_accepted_at`), keyin parol so'raladi.
+2. Email yuborilganda `terms_accepted_at` belgilanadi (bot ishlashi uchun), keyin parol so'raladi.
+   Shartlar obuna xabarlarida (muddat tugashidan 1 kun oldin va tugaganda): «Obunani uzaytirsangiz, foydalanish shartlari (ommaviy oferta)ni qabul qilgan bo'lasiz».
 3. Sayt qabul qilsa — `database.mark_connected`: bepul hafta shu paytdan boshlanadi, menyu va haftalik jadval darhol chiqadi.
    Oxirida ikkinchi platformaga ham ulanish taklifi (`offer_other_platform`): «🔐 ... ulanish» yoki «Kerak emas».
 

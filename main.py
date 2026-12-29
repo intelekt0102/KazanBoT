@@ -328,9 +328,19 @@ for _lang, _texts in EXTRA_TEXTS.items():
 # Muddati tugaganlarga xabar: obuna uchun karta (Railway'da PAYMENT_CARD bo'lsa — o'sha)
 EXPIRED_CARD = PAYMENT_CARD or "5614682103752384"
 
+def _renew_terms(texts):
+    """Obuna xabarlaridagi «foydalanish shartlari (ommaviy oferta)» — havola (OFFER_URL bo'lsa) yoki /oferta."""
+
+    words = texts["terms_renew_link"]
+
+    return f'<a href="{escape(OFFER_URL, quote=True)}">{words}</a>' if OFFER_URL else f"{words} (/oferta)"
+
+
 for _texts in LANGUAGES.values():
-    _texts["expired"] = _texts["expired"].format(card=escape(EXPIRED_CARD))
-    _texts["access_warning"] = _texts["access_warning"].replace("{card}", escape(EXPIRED_CARD))
+    _texts["expired"] = _texts["expired"].replace("{card}", escape(EXPIRED_CARD)).replace("{terms}", _renew_terms(_texts))
+    _texts["access_warning"] = (
+        _texts["access_warning"].replace("{card}", escape(EXPIRED_CARD)).replace("{terms}", _renew_terms(_texts))
+    )
 
 # Foydalanuvchi hali bazada yo'q (tili noma'lum): ikkala tilda
 START_FIRST_TEXT = (
@@ -1493,17 +1503,13 @@ def find_login_images(uni=1):
     return [path for path in candidates if os.path.isfile(path)]
 
 
-async def send_login_intro(message: Message, lang: str, uni: int = 1, terms: bool = False, reply_markup=None):
+async def send_login_intro(message: Message, lang: str, uni: int = 1, reply_markup=None):
     """
     Tizimga kirishdan oldin: rasm + izoh («... shaxsiy profilingizga ulanishingiz zarur!»).
-    terms=True — shartlarni hali qabul qilmagan: ostida «Bot norasmiy. Davom etsangiz, ... rozisiz» qatori.
     Har bir sayt o'z rasmi va matni bilan. Rasm topilmasa yoki yuborib bo'lmasa, faqat matn.
     """
 
     caption = LANGUAGES[lang][LOGIN_INTROS[uni][2]]
-
-    if terms:
-        caption += "\n\n" + terms_line(lang)
 
     extra = {"reply_markup": reply_markup} if reply_markup is not None else {}
 
@@ -1563,15 +1569,6 @@ async def start_connect_handler(
     # Ikki universitet: har birining holati va «kirish»/«chiqish» tugmalari
     await state.clear()
     await send_connected_view(message, lang)
-
-
-def terms_line(lang):
-    """«Bot norasmiy. Davom etsangiz, foydalanish shartlariga rozisiz.» — shartlar so'zi havola."""
-
-    words = LANGUAGES[lang]["terms_line_link"]
-    link = f'<a href="{escape(OFFER_URL, quote=True)}">{words}</a>' if OFFER_URL else f"{words} (/oferta)"
-
-    return LANGUAGES[lang]["terms_line"].format(link=link)
 
 
 def first_menu_keyboard(lang):
@@ -1697,11 +1694,11 @@ async def start_first_login(user_id, lang, uni=1, restart=False):
         return
 
     await begin_login(
-        UserChat(user_id), state, lang, uni, terms=not await has_accepted_terms(user_id), first=True
+        UserChat(user_id), state, lang, uni, first=True
     )
 
 
-async def begin_login(message: Message, state: FSMContext, lang: str, uni: int, terms=False, first=False):
+async def begin_login(message: Message, state: FSMContext, lang: str, uni: int, first=False):
     """
     Tanlangan universitet uchun login -> parol jarayonini boshlaydi: 1) rasm + izoh, 2) email/login so'rovi;
     u kiritilgach 3) parol so'raladi. first=True — o'zi chiqqan so'rov (start_first_login).
@@ -1712,7 +1709,7 @@ async def begin_login(message: Message, state: FSMContext, lang: str, uni: int, 
     await state.update_data(uni=uni, first=first)
 
     await send_login_intro(
-        message, lang, uni=uni, terms=terms,
+        message, lang, uni=uni,
         reply_markup=first_menu_keyboard(lang) if first else None,
     )
 
@@ -1870,7 +1867,7 @@ async def receive_username_handler(
         await state.clear()
         return
 
-    # Rasm ostida «Davom etsangiz, foydalanish shartlariga rozisiz» deyilgan: login yuborildi — davom etdi
+    # Foydalanishni boshladi: bot ishlashi uchun belgi (shartlar obunani uzaytirishda qabul qilinadi)
     if not await has_accepted_terms(user_id):
         await database.accept_terms(user_id)
 
@@ -2917,7 +2914,7 @@ async def account_callback(callback: CallbackQuery, state: FSMContext = None):
             if state is None or target is None or not hasattr(target, "answer"):
                 await bot.send_message(user_id, texts["generic_error"])
             else:
-                await begin_login(target, state, lang, uni, terms=not await has_accepted_terms(user_id))
+                await begin_login(target, state, lang, uni)
 
         elif action in ("out", "out2"):
             uni = 2 if action == "out2" else 1
