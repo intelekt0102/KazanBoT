@@ -347,6 +347,7 @@ MENU_BUTTON_KEYS = (
 # «❌ Suhbatni yakunlash» (ikkala tilda)
 SUPPORT_END_LABELS = {LANGUAGES[_l]["support_end"] for _l in LANGUAGES}
 SUPPORT_LABELS = {LANGUAGES[_l]["support"] for _l in LANGUAGES}
+CHANGE_LANGUAGE_LABELS = {LANGUAGES[_l]["change_language"] for _l in LANGUAGES}
 
 MENU_LABELS = {
     LANGUAGES[_l][_k] for _l in LANGUAGES for _k in MENU_BUTTON_KEYS
@@ -455,7 +456,11 @@ async def keyboard_for(user_id, lang):
     """
 
     if user_id != OWNER_ID:
-        status = effective_status(await database.get_user(user_id))
+        user = await database.get_user(user_id)
+        status = effective_status(user)
+
+        if status in ("pending", "expired") and await may_connect(user):
+            return first_menu_keyboard(lang)
 
         if status == "expired":
             return expired_keyboard(lang)
@@ -759,14 +764,6 @@ async def today_needs_fresh_check(telegram_id, lang, now=None):
 # 6. /START — RO‘YXATDAN O‘TISH
 # ==========================================
 
-def telegram_language(user):
-    """Yangi foydalanuvchining boshlang'ich tili — Telegram ilovasi tiliga qarab (keyin o'zgartirsa bo'ladi)."""
-
-    code = getattr(user, "language_code", None)
-
-    return "ru" if isinstance(code, str) and code.lower().startswith("ru") else "uz"
-
-
 @dp.message(CommandStart())
 async def start_handler(message: Message, state: FSMContext):
 
@@ -778,8 +775,7 @@ async def start_handler(message: Message, state: FSMContext):
     status = await database.register_user(
         telegram_id=user.id,
         full_name=user.full_name,
-        username=user.username,
-        language=telegram_language(user)
+        username=user.username
     )
 
     # Administrator uchun alohida imkoniyat
@@ -803,7 +799,7 @@ async def start_handler(message: Message, state: FSMContext):
 
     # Yangi (yoki hali ulanmagan) foydalanuvchi: salom -> rasm + izoh -> email so'rovi
     if status in ("pending", "expired") and await may_connect(account):
-        await message.answer(LANGUAGES[lang]["intro"], reply_markup=ReplyKeyboardRemove())
+        await message.answer(LANGUAGES[lang]["intro"], reply_markup=first_menu_keyboard(lang))
         await start_first_login(user.id, lang, restart=True)
         return
 
@@ -1497,7 +1493,7 @@ def find_login_images(uni=1):
     return [path for path in candidates if os.path.isfile(path)]
 
 
-async def send_login_intro(message: Message, lang: str, uni: int = 1, terms: bool = False):
+async def send_login_intro(message: Message, lang: str, uni: int = 1, terms: bool = False, reply_markup=None):
     """
     Tizimga kirishdan oldin: rasm + izoh («... shaxsiy profilingizga ulanishingiz zarur!»).
     terms=True — shartlarni hali qabul qilmagan: ostida «Bot norasmiy. Davom etsangiz, ... rozisiz» qatori.
@@ -1509,20 +1505,22 @@ async def send_login_intro(message: Message, lang: str, uni: int = 1, terms: boo
     if terms:
         caption += "\n\n" + terms_line(lang)
 
+    extra = {"reply_markup": reply_markup} if reply_markup is not None else {}
+
     cache_key = "file_id" if uni == 1 else f"file_id_{uni}"
 
     file_id = _login_image_cache.get(cache_key)
 
     if file_id:
         try:
-            await message.answer_photo(file_id, caption=caption)
+            await message.answer_photo(file_id, caption=caption, **extra)
             return
         except Exception:
             _login_image_cache.pop(cache_key, None)
 
     for path in find_login_images(uni):
         try:
-            sent = await message.answer_photo(FSInputFile(path), caption=caption)
+            sent = await message.answer_photo(FSInputFile(path), caption=caption, **extra)
 
             try:
                 _login_image_cache[cache_key] = sent.photo[-1].file_id
@@ -1534,7 +1532,7 @@ async def send_login_intro(message: Message, lang: str, uni: int = 1, terms: boo
         except Exception as error:
             logger.warning("Kirish rasmini yuborib bo'lmadi (%s): %s", path, error)
 
-    await message.answer(caption)
+    await message.answer(caption, **extra)
 
 
 async def start_connect_handler(
@@ -1576,20 +1574,25 @@ def terms_line(lang):
     return LANGUAGES[lang]["terms_line"].format(link=link)
 
 
-def first_login_keyboard(lang, uni):
-    """Hali menyusi yo'q yangi foydalanuvchi uchun: boshqa sayt, admin bilan aloqa, boshqa til."""
+def first_menu_keyboard(lang):
+    """Hali saytga ulanmagan foydalanuvchining pastki menyusi: til tanlash va admin bilan aloqa."""
 
     texts = LANGUAGES[lang]
-    other = 1 if uni == 2 else 2
-    other_lang = "ru" if lang == "uz" else "uz"
 
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=texts[f"first_uni{other}"], callback_data=f"first:uni{other}")],
-        [
-            InlineKeyboardButton(text=texts["support"], callback_data="first:support"),
-            InlineKeyboardButton(text=texts["first_lang"], callback_data=f"first:{other_lang}"),
-        ],
-    ])
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=texts["change_language"]), KeyboardButton(text=texts["support"])]],
+        resize_keyboard=True,
+    )
+
+
+def first_login_keyboard(lang, uni):
+    """Email/login so'rovi ostida: boshqa platformaga ulanish."""
+
+    other = 1 if uni == 2 else 2
+
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=LANGUAGES[lang][f"first_uni{other}"], callback_data=f"first:uni{other}")
+    ]])
 
 
 # Endi admin tasdig'isiz ham ulanish mumkin: bot orqali parol tanlab ko'rishning oldi olinadi
@@ -1689,7 +1692,10 @@ async def begin_login(message: Message, state: FSMContext, lang: str, uni: int, 
     await state.set_state(ConnectStates.waiting_for_username)
     await state.update_data(uni=uni, first=first)
 
-    await send_login_intro(message, lang, uni=uni, terms=terms)
+    await send_login_intro(
+        message, lang, uni=uni, terms=terms,
+        reply_markup=first_menu_keyboard(lang) if first else None,
+    )
 
     await message.answer(
         LANGUAGES[lang]["enter_username_moodle" if uni == 2 else "enter_username"],
@@ -2731,7 +2737,13 @@ async def leave_flow(message: Message, state: FSMContext, lang: str):
     if current is None:
         return
 
+    # O'zi chiqqan email so'rovi (yangi foydalanuvchi): «Jarayon bekor qilindi» deb chalg'itilmaydi
+    quiet = bool((await state.get_data()).get("first"))
+
     await state.clear()
+
+    if quiet and not is_state(current, SupportStates.chatting):
+        return
 
     if is_state(current, SupportStates.chatting):
         # Suhbatdan chiqildi: oddiy menyu qaytadi
@@ -3244,6 +3256,15 @@ async def menu_button_handler(message: Message, state: FSMContext):
             await open_support_chat(message, state, lang)
 
         return
+
+    if message.text in CHANGE_LANGUAGE_LABELS and user_id != OWNER_ID:
+        # Hali ulanmagan foydalanuvchi ham tilni almashtira oladi (admin tasdig'i kerak emas)
+        user = await database.get_user(user_id)
+
+        if user and await may_connect(user):
+            await leave_flow(message, state, user["language"] if user["language"] in LANGUAGES else "uz")
+            await message.answer("Tilni tanlang / Выберите язык:", reply_markup=language_keyboard())
+            return
 
     lang = await get_approved_lang(message)
 

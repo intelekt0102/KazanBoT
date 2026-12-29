@@ -172,7 +172,7 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
 ## Yangi foydalanuvchi tartibi (admin tasdig'isiz)
 
 1. /start → salom, rasm (ostida «Bot norasmiy. Davom etsangiz, foydalanish shartlariga rozisiz») va «📧 Emailingizni kiriting:».
-   So'rov ostida: boshqa platforma, «💬 Admin bilan aloqa», boshqa til. Til Telegram ilovasi tiliga qarab tanlanadi.
+   So'rov ostida: boshqa platforma tugmasi. Pastki menyuda: «🌐 Tilni o'zgartirish» va «💬 Admin bilan aloqa». Boshlang'ich til — o'zbekcha.
 2. Email yuborilganda shartlar qabul qilingan hisoblanadi (`terms_accepted_at`), keyin parol so'raladi.
 3. Sayt qabul qilsa — `database.mark_connected`: bepul hafta shu paytdan boshlanadi, menyu va haftalik jadval darhol chiqadi.
 

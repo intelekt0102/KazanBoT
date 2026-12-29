@@ -169,7 +169,6 @@ EXTRA_TEXTS = {
         "terms_line_link": "foydalanish shartlariga",
         "first_uni1": "🇺🇿 O‘zbek platformasi (uz.do-kazankiu.ru)",
         "first_uni2": "🇷🇺 Rus platformasi (do-kazankiu.ru)",
-        "first_lang": "🌐 Русский язык",
         "login_limit": "⚠️ Login yoki parol bir necha marta noto‘g‘ri kiritildi. Yarim soatdan keyin /start ni bosib, qayta urinib ko‘ring.",
         "trial_started": (
             "🎁 <b>1 haftalik bepul foydalanish boshlandi!</b>\n"
@@ -439,7 +438,6 @@ EXTRA_TEXTS = {
         "terms_line_link": "условиями использования",
         "first_uni1": "🇺🇿 Узбекская платформа (uz.do-kazankiu.ru)",
         "first_uni2": "🇷🇺 Русская платформа (do-kazankiu.ru)",
-        "first_lang": "🌐 O‘zbek tili",
         "login_limit": "⚠️ Логин или пароль несколько раз введены неверно. Попробуйте снова через полчаса: нажмите /start.",
         "trial_started": (
             "🎁 <b>Началась бесплатная неделя!</b>\n"
