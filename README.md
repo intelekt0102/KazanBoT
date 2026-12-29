@@ -166,3 +166,9 @@ fan nomi olinadi. Bot avvalgi versiyada yuborilgan eslatma belgilarini ham teksh
 Railway band xotira uchun kunu tun haq oladi. Zaxira brauzer (Chromium; HTTP orqali kirib bo'lmaganda, masalan parol xato
 bo'lsa ochiladi) yopilgach, uning fayllari tizim keshida qolib, 200–400 MB ortiqcha xotira bo'lib ko'rinardi. Endi
 `portal.release_browser_cache()` har safar brauzer yopilganda bu keshni bo'shatadi. Brauzerning o'zi va natijalar o'zgarmagan.
+
+## Sayt ishlamay qolsa (ko'p talaba bo'lganda)
+
+uz.do-kazankiu.ru ketma-ket 3 marta tarmoq xatosi bersa (yoki 15 soniyadan sekin bo'lsa), bot uni 2 daqiqaga «ishlamayapti» deb
+hisoblaydi (`portal.site_is_down()`): eslatmalar saytni kutmay, «saytda ochilgan» izohisiz ketadi, fondagi yangilash
+keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Parol xatosi va 4xx javoblar bunga kirmaydi.

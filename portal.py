@@ -338,6 +338,37 @@ _http_disabled_until = 0.0
 # 10 daqiqa ichida shuncha marta «HTTP o'xshamadi, Playwright ishladi» bo'lsagina o'chiriladi.
 _HTTP_FAILS_TO_DISABLE = 3
 _HTTP_FAIL_WINDOW_SECONDS = 600
+# Sayt ketma-ket shuncha marta tarmoq xatosi bersa (yoki juda sekin bo'lsa), qisqa vaqt «ishlamayapti» deb
+# hisoblanadi: eslatmalar uni kutmaydi, behuda brauzer ham ochilmaydi. Bitta muvaffaqiyatli javob buni bekor qiladi.
+_SITE_FAILS_TO_DOWN = 3
+_SITE_DOWN_SECONDS = 120
+_SITE_SLOW_SECONDS = 15
+_site_failures = 0
+_site_down_until = 0.0
+
+
+def site_is_down():
+    """uz.do-kazankiu.ru hozir javob bermayaptimi (oxirgi urinishlar bo'yicha)."""
+    return time.monotonic() < _site_down_until
+
+
+def _note_site(reachable):
+    global _site_failures, _site_down_until
+
+    if reachable:
+        if _site_failures >= _SITE_FAILS_TO_DOWN:
+            logger.info("Sayt yana javob beryapti.")
+        _site_failures, _site_down_until = 0, 0.0
+        return
+
+    _site_failures += 1
+
+    if _site_failures >= _SITE_FAILS_TO_DOWN:
+        if _site_failures == _SITE_FAILS_TO_DOWN:
+            logger.warning("Sayt ketma-ket %s marta javob bermadi: eslatmalar uni kutmaydi.", _site_failures)
+        _site_down_until = time.monotonic() + _SITE_DOWN_SECONDS
+
+
 _http_fallbacks = []   # «HTTP o'xshamadi, Playwright ishladi» holatlari vaqti (time.monotonic)
 
 
@@ -355,22 +386,52 @@ async def get_portal_schedule(username, password, lang="uz", week=0):
     )
 
     if use_http:
+        started = time.monotonic()
+
         try:
             html = await portal_http.get_schedule_html(username, password, lang, week)
+            _note_site(time.monotonic() - started < _SITE_SLOW_SECONDS)
             _http_fallbacks.clear()   # HTTP ishlayapti — oldingi xatolar tasodifiy bo'lgan
             return html
 
         except Exception as error:
+            # __cause__ — tarmoq xatosi. U bo'lmasa, sayt javob bergan (masalan parol xato).
+            # 4xx (masalan 403) ham javob: sayt HTTP usulini rad etsa, brauzer ishlashi mumkin.
+            cause = error.__cause__ or error
+            network = isinstance(cause, OSError) and not 400 <= getattr(cause, "code", 0) < 500
+            was_down = site_is_down()
+            _note_site(not network and time.monotonic() - started < _SITE_SLOW_SECONDS)
+
+            # Birinchi urinishlar va har tanaffusdan keyingisi baribir brauzergacha boradi: u kira olsa,
+            # sayt ishlayapti, muammo faqat HTTP usulida.
+            if network and was_down:
+                raise RuntimeError("Universitet portali hozir javob bermayapti.") from error
+
             logger.info("HTTP-kirish o'xshamadi, Playwright'ga o'tilmoqda: %s", error)
 
-    async with _BROWSER_SLOTS:
-        html = await asyncio.to_thread(
-            _fetch_with_browser,
-            username,
-            password,
-            lang,
-            week
-        )
+    elif site_is_down():
+        raise RuntimeError("Universitet portali hozir javob bermayapti.")
+
+    try:
+        async with _BROWSER_SLOTS:
+            html = await asyncio.to_thread(
+                _fetch_with_browser,
+                username,
+                password,
+                lang,
+                week
+            )
+
+    except PortalAuthenticationError:
+        _note_site(True)
+        raise
+
+    except Exception:
+        if not use_http:   # HTTP yoqilgan bo'lsa, xato yuqorida hisoblangan
+            _note_site(False)
+        raise
+
+    _note_site(True)
 
     # HTTP o'xshamadi, Playwright esa ishladi -> muammo parolda emas, HTTP usulida (yoki tasodifiy xato).
     if use_http:

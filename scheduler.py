@@ -14,7 +14,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 import changes
 import database
 import reach
-from portal import PortalAuthenticationError, get_schedule_url
+from portal import PortalAuthenticationError, get_schedule_url, site_is_down
 from schedule import (
     TZ,
     get_today_schedule,
@@ -146,6 +146,10 @@ async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
     blocked_until = _backoff.get(telegram_id)
 
     if not stale or (blocked_until and now < blocked_until):
+        return usable
+
+    # 1-sayt hozir ishlamayapti: fondagi yangilash navbatni band qilib, boshqalarning eslatmasini kechiktirmasin
+    if usable is not None and "kiu" in (cached.get("site_ages") or {}) and site_is_down():
         return usable
 
     try:
@@ -578,6 +582,12 @@ async def check_site_before_lessons(telegram_id, lang, cached_schedule, now, mar
             due.append((item, item_marks))
 
     if not due:
+        return cached_schedule
+
+    # Sayt ishlamayapti: 25 soniya kutmaymiz, eslatma o'z vaqtida va izohsiz ketadi
+    if site_is_down():
+        for item, _ in due:
+            _site_open.pop((telegram_id, item["key"]), None)
         return cached_schedule
 
     fresh, ok = await _fresh_for_start(telegram_id, lang, now, cached_schedule, interval=0)
