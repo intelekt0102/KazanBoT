@@ -25,7 +25,7 @@ LABELS = {
         "button": "📊 Amaliy darslar monitoringi",
         "title": "📊 Amaliy darslar",
         "loading": "⏳ Sayt jurnali tekshirilmoqda…",
-        "connect": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
+        "connect": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring. Ushbu funksiya faqatgina o‘zbek platformasi (uz.do-kazankiu.ru) uchun ishlaydi!",
         "error": "Jurnalni o‘qib bo‘lmadi. Birozdan keyin /monitor buyrug‘ini qayta yuboring.",
         "attendance": "Semestr davomati",
         "passed": "O‘tdi",
