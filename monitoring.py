@@ -24,8 +24,8 @@ LABELS = {
     "uz": {
         "button": "📊 Amaliy darslar monitoringi",
         "title": "📊 Amaliy darslar",
-        "loading": "⏳ Jurnal tekshirilmoqda…",
-        "connect": "Monitoring uchun /connect orqali uz.do-kazankiu.ru hisobingizni ulang.",
+        "loading": "⏳ Saytdagi jurnal tekshirilmoqda…",
+        "connect": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
         "error": "Jurnalni o‘qib bo‘lmadi. Birozdan keyin /monitor buyrug‘ini qayta yuboring.",
         "attendance": "Semestr davomati",
         "passed": "O‘tdi",
