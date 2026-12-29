@@ -1988,9 +1988,9 @@ async def receive_password_handler(
         return
 
     checking_text = (
-        "⏳ Universitet saytidagi shaxsiy profilingizga ulanmoqda. Iltimos, kuting..."
+        "⏳ O'zbek platformasidagi (uz.do-kazankiu.ru) shaxsiy profilingizga ulanmoqda. Iltimos, kuting..."
         if lang == "uz"
-        else "⏳ Подключение к вашему личному профилю на сайте университета. Пожалуйста, подождите..."
+        else "⏳ Подключение к вашему личному профилю на узбекской платформе (uz.do-kazankiu.ru). Пожалуйста, подождите..."
     )
 
     status_message = await message.answer(checking_text)
