@@ -8,7 +8,7 @@ Foydalanuvchi kartochkasi: muddat berish/uzaytirish, bloklash/blokdan chiqarish,
 
 Bu faylda faqat matn va tugmalar quriladi; handlerlar main.py da («ADMIN PANEL» bo'limi).
 Callback'lar: adm:menu, adm:stats, adm:list:<all|pending|expiring|connected>:<sahifa>, adm:u:<id>,
-adm:block:<id>, adm:term:<id>, adm:endq:<id>, adm:end:<id>, adm:msg:<id>, adm:find, adm:bc, adm:bc_go, adm:bc_no.
+adm:block:<id>, adm:term:<id>, adm:endq:<id>, adm:end:<id>, adm:newq:<id>, adm:new:<id>, adm:msg:<id>, adm:find, adm:bc, adm:bc_go, adm:bc_no.
 """
 
 from html import escape
@@ -210,6 +210,22 @@ def end_confirm(telegram_id, name):
     ])
 
 
+def forget_confirm(telegram_id, name):
+    """«🆕 Yangi foydalanuvchiga aylantirish» — tasdiqlash."""
+
+    text = (
+        f"🆕 <b>{escape(str(name))}</b> yangi foydalanuvchiga aylantirilsinmi?\n\n"
+        "Uning login-paroli, jadvali, sozlamalari va <b>qolgan muddati (to'langan bo'lsa ham)</b> o'chiriladi. "
+        "Buni qaytarib bo'lmaydi. /start bossa, bot uni birinchi marta ko'rgandek kutib oladi va "
+        "saytga ulansa, bepul hafta qaytadan boshlanadi."
+    )
+
+    return text, InlineKeyboardMarkup(inline_keyboard=[
+        [_btn("✅ Ha, aylantirish", f"adm:new:{telegram_id}")],
+        [_btn("⬅️ Yo'q, ortga", f"adm:u:{telegram_id}")],
+    ])
+
+
 def search_view(query, rows):
     if not rows:
         return (
@@ -286,6 +302,9 @@ def user_card(user, has_kiu, has_moodle, uni1_label, uni2_label):
 
         if status != "rejected":
             keyboard.append([_btn("🚫 Bloklash", f"adm:block:{telegram_id}")])
+
+    if status in ("approved", "expired", "rejected"):
+        keyboard.append([_btn("🆕 Yangi foydalanuvchiga aylantirish", f"adm:newq:{telegram_id}")])
 
     keyboard.append([_btn("💬 Xabar yozish", f"adm:msg:{telegram_id}")])
     keyboard.append([_btn("⬅️ Orqaga", "adm:menu")])

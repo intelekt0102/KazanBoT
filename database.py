@@ -353,6 +353,20 @@ async def end_access(telegram_id):
         """, telegram_id)
 
 
+async def forget_user(telegram_id):
+    """
+    Foydalanuvchini bazadan butunlay o'chiradi (login-parol, jadval, sozlamalar, muddat — ON DELETE CASCADE):
+    /start bossa, yangi foydalanuvchi bo'ladi. Bloklangan va botni tark etganlar o'chirilmaydi.
+    """
+
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval("""
+            DELETE FROM users
+            WHERE telegram_id = $1 AND status NOT IN ('blocked', 'left')
+            RETURNING TRUE
+        """, telegram_id))
+
+
 # ---------- Bot yetib bora olmagan / qaytgan foydalanuvchi ----------
 
 LEFT_BLOCKED = "blocked"    # foydalanuvchi botni bloklagan

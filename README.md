@@ -178,6 +178,7 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
 
 - Bepul hafta har bir foydalanuvchiga bir marta (`users.connected_at` — birinchi ulanish vaqti, chiqib ketsa ham o'chmaydi).
   Oldin 1 hafta berilgan, lekin hech qachon ulanmagan foydalanuvchiga ham ulangan kundan boshlanadi.
+- Sinash uchun: foydalanuvchi kartochkasida «🆕 Yangi foydalanuvchiga aylantirish» — bazadan o'chiradi, /start da hammasi boshidan.
 - Yangi ulanganlar haqida adminga xabar bormaydi; ular admin panel ro'yxatlarida boshida turadi.
 - Botni bloklab ketib qaytgan, muddati bor foydalanuvchi avvalgidek admin tasdig'ini kutadi.
 - 30 daqiqada 5 marta xato login-parol — vaqtincha to'xtatiladi (`LOGIN_FAIL_LIMIT`).

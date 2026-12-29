@@ -3621,6 +3621,23 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
 
         await show_user_card(callback, target)
 
+    elif action == "newq" and target is not None and target != OWNER_ID:
+        user = await database.get_user(target)
+        text, keyboard = admin_panel.forget_confirm(target, (dict(user) if user else {}).get("full_name") or target)
+        await edit_or_send(callback, text, keyboard)
+
+    elif action == "new" and target is not None and target != OWNER_ID:
+        if await database.forget_user(target):
+            # Xotiradagi izlari ham: yarim qolgan login, xato urinishlar, admin so'rovi vaqti
+            await dp.fsm.get_context(bot, chat_id=target, user_id=target).clear()
+            _login_failures.pop(target, None)
+            _admin_notified.pop(target, None)
+            text = f"✅ <code>{target}</code> endi yangi foydalanuvchi. O'sha akkauntdan /start bosing."
+        else:
+            text = "O'chirilmadi: foydalanuvchi topilmadi, bloklangan yoki botni tark etgan."
+
+        await edit_or_send(callback, text, admin_panel.back_keyboard())
+
     elif action == "block" and target is not None:
         if target == OWNER_ID:
             return
