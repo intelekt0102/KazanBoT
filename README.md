@@ -92,17 +92,13 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 🔐 «Tizimga kirish/chiqish» tugmasi: ikkala sayt holatini ko'rsatadi; har biri uchun alohida «kirish» yoki «chiqish» tugmasi
 - 👋 Tugmalardan boshqa har qanday xabarga salom va tugmalar bilan javob beradi
 - 🚦 Tugmalar mutanosibligi: har bir foydalanuvchining tugmalari navbat bilan (oldingisi tugagach keyingisi), takroriy bosish e'tiborga olinmaydi, login/parol kiritish paytida menyu tugmasi bosilsa jarayon bekor qilinadi
-- 🇺🇿/🇷🇺 ikki til, administrator tasdig'i
-- 👋 Ilk /start: bot imkoniyatlari, 1 hafta bepul va obuna narxlari (`intro` matni, texts_extra.py) + til tanlash
-  (faqat til tugmalari; shartlar til tanlangandan keyin chiqadi, til tugmalarini yopib qo'ymaydi).
-  Kutayotgan talaba /start ni qayta-qayta bossa, adminga 6 soatda ko'pi bilan bitta so'rov boradi.
-- 📄 Foydalanish shartlari (1.2-band): til tanlangandan keyin talaba «Ha, roziman» tugmasini bosmaguncha (qo'lda «ha» ham bo'ladi; ruscha «Да, согласен») so'rovi adminga
-  bormaydi va bot ishlamaydi (avvaldan tasdiqlanganlar ham bir marta rozilik beradi; vaqti `users.terms_accepted_at`).
-  Havola — `OFFER_URL` muhit o'zgaruvchisi; `/oferta` buyrug'i, «Yordam»da havola va «Bot norasmiy» izohi.
-  Tasdiqlash qo'lda: adminga xabarda «birinchi marta — sinov uchun ✅ 1 hafta» yoki «avval foydalangan» ogohlantirishi.
+- 🇺🇿/🇷🇺 ikki til
+- 👋 Ilk /start: salom, rasm va email so'rovi — batafsil pastda, «Yangi foydalanuvchi tartibi».
+- 📄 Foydalanish shartlari: rasm ostidagi qatorda havola (`OFFER_URL`, `/oferta`); email yuborilsa — qabul qilingan
+  (`users.terms_accepted_at`). Avval ulangan, lekin rozilik bermaganlardan «Ha, roziman» bir marta so'raladi.
 - 🛠 Admin panel (faqat adminning menyusida «🛠 Admin panel» tugmasi yoki `/admin`; `admin_panel.py`):
-  📊 Statistika · 👥 Foydalanuvchilar (10 tadan, sahifalab) · ⏳ Kutayotganlar · ⌛ Muddati tugayotganlar (7 kun ichida
-  va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (matn, video, rasm yoki fayl izohi bilan; oldin ko'rib, kimga yuborishni tanlab: ✅ faollarga, ⌛ muddati tugaganlarga yoki 👥 ikkalasiga). `/broadcast` buyrug'i — faqat faollarga matn.
+  📊 Statistika · 👥 Foydalanuvchilar (10 tadan, sahifalab) · 🔌 Ulanmaganlar · ⌛ Muddati tugayotganlar (7 kun ichida
+  va tugaganlar) · 🔍 Foydalanuvchini topish (ID / @username / ism) · 📣 Hammaga xabar (matn, video, rasm yoki fayl izohi bilan; oldin ko'rib, kimga yuborishni tanlab: ✅ faollarga, ⌛ muddati tugaganlarga 👥 ikkalasiga yoki 🔌 ulanmaganlarga). `/broadcast` buyrug'i — faqat faollarga matn.
   «🔐 Saytlarga ulanganlar» — kamida bitta saytga ulanganlar ro'yxati, har kim yonida UZ (uz.do-kazankiu.ru) / RU (do-kazankiu.ru).
 - ⭐ 1-sayt hafta kunini «Dam olish kuni» deb belgilasa (`ws-day-holiday`; sayt izohi: jadvalda dars bo'lsa ham o'tkazilmaydi) — o'sha kunning darslari olinmaydi, eslatma bormaydi; bugungi/ertangi/hozirgi/haftalik jadvalda «⭐ Dam olish kuni. Onlayn darslar bo'lmaydi.» (`schedule.holiday_text`). 2-sayt darslari shu kuni ham ko'rsatiladi. Kun nomi saytdan olinadi (masalan, «Oraliq imtihoni» haftasi — haftalik jadval «topilmadi» demaydi, har kun belgilangan holda ko'rsatiladi; ruschasi `HOLIDAY_NAMES_RU`).
 - 📌 2-sayt (do-kazankiu.ru): guruhning «Расписание онлайн занятий…» sahifasidagi ikkala Google Calendar o'qiladi — darslar kalendari va Rossiya bayramlari kalendari. Kun bo'yi yozuvlar (bayram, kanikul, imtihon) dars emas, kun izohi: «📌 Новый Год (do-kazankiu.ru)», «📌 Bugun: …». Eslatma bormaydi. Bayramlar kalendari ochilmasa, darslar baribir ko'rsatiladi. Kalendar vaqti — Moskva, bot Toshkent vaqtiga o'giradi.
@@ -117,7 +113,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
   ro'yxatlarda alohida ko'rinadi. Avvalroq (bu funksiyadan oldin) bloklaganlarni topish: admin panelda «📵 Bloklaganlarni tekshirish» yoki `/checkusers` — har kimga faqat «yozmoqda…» holati yuboriladi (xabar emas). Ustunlar (`users.left_at`, `users.left_reason`) bot ishga tushganda o'zi qo'shiladi.
 - 🎬 `/video` — botdan foydalanish bo'yicha video qo'llanma. Admin `/setvideo` buyrug'idan keyin videoni botga yuboradi (video yoki fayl); Telegram file_id `bot_settings` jadvalida saqlanadi, video GitHub'ga yuklanmaydi. Yangisini yuborsa — almashtiriladi.
 - Admin: `/stats`, `/users` (muddati bilan), `/block ID`, `/extend ID` yoki `/unblock ID` (yangi muddat tanlash), `/broadcast matn`
-- 🗓 Foydalanish muddati: admin yangi foydalanuvchini tugma bilan **1 hafta / 1 oy / 3 oy / 6 oy / 1 yil / umrbod** ga tasdiqlaydi
+- 🗓 Foydalanish muddati: birinchi ulanishda **1 hafta** bepul o'zi boshlanadi; keyin admin tugma bilan **1 oy / 3 oy / 6 oy / 1 yil / umrbod** beradi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da
   ko'rinadi. Tugashidan 1 kun oldin ogohlantiriladi; tugagach holat `expired` bo'ladi (har daqiqada tekshiriladi,
   `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo'lmasa 5614682103752384; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «Dars vaqti boshlandi» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
@@ -172,3 +168,17 @@ bo'lsa ochiladi) yopilgach, uning fayllari tizim keshida qolib, 200–400 MB ort
 uz.do-kazankiu.ru ketma-ket 3 marta tarmoq xatosi bersa (yoki 15 soniyadan sekin bo'lsa), bot uni 2 daqiqaga «ishlamayapti» deb
 hisoblaydi (`portal.site_is_down()`): eslatmalar saytni kutmay, «saytda ochilgan» izohisiz ketadi, fondagi yangilash
 keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Parol xatosi va 4xx javoblar bunga kirmaydi.
+
+## Yangi foydalanuvchi tartibi (admin tasdig'isiz)
+
+1. /start → salom, rasm (ostida «Bot norasmiy. Davom etsangiz, foydalanish shartlariga rozisiz») va «📧 Emailingizni kiriting:».
+   So'rov ostida: boshqa platforma, «💬 Admin bilan aloqa», boshqa til. Til Telegram ilovasi tiliga qarab tanlanadi.
+2. Email yuborilganda shartlar qabul qilingan hisoblanadi (`terms_accepted_at`), keyin parol so'raladi.
+3. Sayt qabul qilsa — `database.mark_connected`: bepul hafta shu paytdan boshlanadi, menyu va haftalik jadval darhol chiqadi.
+
+- Bepul hafta har bir foydalanuvchiga bir marta (`users.connected_at` — birinchi ulanish vaqti, chiqib ketsa ham o'chmaydi).
+  Oldin 1 hafta berilgan, lekin hech qachon ulanmagan foydalanuvchiga ham ulangan kundan boshlanadi.
+- Yangi ulanganlar haqida adminga xabar bormaydi; ular admin panel ro'yxatlarida boshida turadi.
+- Botni bloklab ketib qaytgan, muddati bor foydalanuvchi avvalgidek admin tasdig'ini kutadi.
+- 30 daqiqada 5 marta xato login-parol — vaqtincha to'xtatiladi (`LOGIN_FAIL_LIMIT`).
+- «📣 Hammaga xabar» da «🔌 Ulanmaganlarga» tanlovi: /start bosib, saytga ulanmaganlar.

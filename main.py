@@ -2,6 +2,7 @@ import os
 import json
 import asyncio
 import logging
+import time
 
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -329,6 +330,7 @@ EXPIRED_CARD = PAYMENT_CARD or "5614682103752384"
 
 for _texts in LANGUAGES.values():
     _texts["expired"] = _texts["expired"].format(card=escape(EXPIRED_CARD))
+    _texts["access_warning"] = _texts["access_warning"].replace("{card}", escape(EXPIRED_CARD))
 
 # Foydalanuvchi hali bazada yo'q (tili noma'lum): ikkala tilda
 START_FIRST_TEXT = (
@@ -447,10 +449,19 @@ def expired_keyboard(lang):
 
 
 async def keyboard_for(user_id, lang):
-    """Foydalanuvchi holatiga mos menyu: muddati tugagan — faqat admin bilan aloqa, aks holda asosiy menyu."""
+    """
+    Foydalanuvchi holatiga mos menyu: muddati tugagan — faqat admin bilan aloqa; hali ulanmagan yangi
+    foydalanuvchi — menyusiz; aks holda asosiy menyu.
+    """
 
-    if user_id != OWNER_ID and effective_status(await database.get_user(user_id)) == "expired":
-        return expired_keyboard(lang)
+    if user_id != OWNER_ID:
+        status = effective_status(await database.get_user(user_id))
+
+        if status == "expired":
+            return expired_keyboard(lang)
+
+        if status == "pending":
+            return ReplyKeyboardRemove()
 
     return main_keyboard(lang, user_id)
 
@@ -483,11 +494,47 @@ def effective_status(user):
     return status
 
 
+TRIAL_PERIOD = "1w"   # bepul sinov: birinchi ulanganda o'zi boshlanadi (har bir foydalanuvchiga bir marta)
+
+
+def trial_end():
+    return access.compute_until(TRIAL_PERIOD)
+
+
+async def may_connect(user):
+    """
+    Saytga ulana oladimi: faol; yangi (hali muddati yo'q) — bepul hafta ulanganda boshlanadi; yoki 1 haftasi
+    hech qachon ulanmasdan o'tib ketgan. Admin tasdig'i kerak emas. Bir xil qoida: database._UNCONNECTED,
+    database.mark_connected. Bloklangan, rad etilgan va qaytgan (admin kutayotgan) foydalanuvchi — yo'q.
+    """
+
+    status = effective_status(user)
+
+    if status == "approved":
+        return True
+
+    if status == "pending":
+        return not user.get("access_period")
+
+    return (
+        status == "expired" and user.get("access_period") == TRIAL_PERIOD and not user.get("connected_at")
+        and not await database.has_any_account(user["telegram_id"])
+    )
+
+
 async def show_access_status(message: Message, status: str, lang: str):
     texts = LANGUAGES[lang]
+    user_id = message.from_user.id
 
-    if status in ("pending", "approved") and not await has_accepted_terms(message.from_user.id):
-        # Avval ommaviy oferta: rozilik bermaguncha so'rov adminga bormaydi, bot ishlamaydi
+    if status in ("pending", "expired") and await may_connect(await database.get_user(user_id)):
+        # Hali ulanmagan: tasdiq kutilmaydi, darhol email so'raladi
+        await start_first_login(user_id, lang, restart=True)
+
+    elif status == "approved" and not await has_accepted_terms(user_id) and not await database.has_any_account(user_id):
+        await start_first_login(user_id, lang, restart=True)   # shartlar qatori rasm ostida
+
+    elif status in ("pending", "approved") and not await has_accepted_terms(message.from_user.id):
+        # Shartlar paydo bo'lishidan oldin ulanganlar: rozilik bermaguncha bot ishlamaydi
         await send_terms_prompt(message, lang)
 
     elif status == "pending":
@@ -712,6 +759,14 @@ async def today_needs_fresh_check(telegram_id, lang, now=None):
 # 6. /START — RO‘YXATDAN O‘TISH
 # ==========================================
 
+def telegram_language(user):
+    """Yangi foydalanuvchining boshlang'ich tili — Telegram ilovasi tiliga qarab (keyin o'zgartirsa bo'ladi)."""
+
+    code = getattr(user, "language_code", None)
+
+    return "ru" if isinstance(code, str) and code.lower().startswith("ru") else "uz"
+
+
 @dp.message(CommandStart())
 async def start_handler(message: Message, state: FSMContext):
 
@@ -723,7 +778,8 @@ async def start_handler(message: Message, state: FSMContext):
     status = await database.register_user(
         telegram_id=user.id,
         full_name=user.full_name,
-        username=user.username
+        username=user.username,
+        language=telegram_language(user)
     )
 
     # Administrator uchun alohida imkoniyat
@@ -742,28 +798,22 @@ async def start_handler(message: Message, state: FSMContext):
     if lang not in LANGUAGES:
         lang = "uz"
 
-    # Yangi foydalanuvchi: bot imkoniyatlari, bepul hafta va narxlar + til tanlash
-    if status == "pending":
-        await message.answer(
-            LANGUAGES[lang]["intro"].format(
-                name=escape(user.full_name)
-            ),
-            reply_markup=language_keyboard()
-        )
+    account = await database.get_user(user.id)
+    status = effective_status(account) or status
 
-        if not await has_accepted_terms(user.id):
-            # Avval til tanlanadi (til tugmalari ochiq qolsin): shartlar til tanlangandan keyin
-            # language_handler -> show_access_status orqali chiqadi. So'rov adminga «Ha, roziman» dan keyin boradi.
-            return
-
-        await message.answer(pending_text(lang))
-        await notify_admin_new_user(user.id)
+    # Yangi (yoki hali ulanmagan) foydalanuvchi: salom -> rasm + izoh -> email so'rovi
+    if status in ("pending", "expired") and await may_connect(account):
+        await message.answer(LANGUAGES[lang]["intro"], reply_markup=ReplyKeyboardRemove())
+        await start_first_login(user.id, lang, restart=True)
         return
 
-    if status == "approved":
-        status = effective_status(await database.get_user(user.id)) or status
-
     await show_access_status(message, status, lang)
+
+    if status == "pending" and await has_accepted_terms(user.id):
+        await notify_admin_returned(user.id)
+
+    if status == "approved" and await has_accepted_terms(user.id):
+        await start_first_login(user.id, lang)
 
 
 # ==========================================
@@ -834,8 +884,11 @@ NEW_USER_NOTIFY_COOLDOWN = 6 * 3600   # soniya
 _admin_notified = {}                  # telegram_id -> oxirgi so'rov vaqti
 
 
-async def notify_admin_new_user(telegram_id):
-    """Adminga yangi so'rov: foydalanuvchi shartlarga rozi bo'lgandan keyin yuboriladi (6 soatda ko'pi bilan 1 marta)."""
+async def notify_admin_returned(telegram_id):
+    """
+    Adminga so'rov (6 soatda ko'pi bilan 1 marta): faqat botni bloklab ketib QAYTGAN, muddati bor foydalanuvchi
+    haqida. Yangi foydalanuvchilar uchun xabar yuborilmaydi — ular tasdiqsiz ulanadi.
+    """
 
     now = datetime.now(TZ)
     last = _admin_notified.get(telegram_id)
@@ -845,37 +898,9 @@ async def notify_admin_new_user(telegram_id):
 
     user = await database.get_user(telegram_id)
 
-    if not user:
-        return
-
-    if user.get("left_reason") and user.get("status") == "pending":
+    if user and user.get("status") == "pending" and user.get("left_reason") and user.get("access_period"):
         await notify_admin_returned_user(user)
         _admin_notified[telegram_id] = now
-        return
-
-    lines = [
-        "🆕 <b>Yangi foydalanuvchi!</b>\n",
-        f"👤 Ismi: {escape(str(user.get('full_name') or '-'))}",
-        f"🆔 Telegram ID: <code>{telegram_id}</code>",
-        f"🔗 Username: @{escape(str(user.get('username') or 'mavjud emas'))}",
-        "📄 Foydalanish shartlariga rozi bo‘ldi ✅",
-    ]
-
-    # Ofertaga ko'ra sinov muddati bir marta beriladi: avval foydalangan bo'lsa, ogohlantiramiz
-    if user.get("access_period"):
-        lines.append(
-            "\n⚠️ <b>Bu foydalanuvchi avval ham botdan foydalangan</b> "
-            f"(oxirgi muddat: {access.period_label(user.get('access_period'))}). "
-            "Bepul sinov muddati qayta berilmaydi."
-        )
-    else:
-        lines.append("\n🎁 Birinchi marta: bepul sinov uchun «✅ 1 hafta» ni tanlang.")
-
-    try:
-        await bot.send_message(OWNER_ID, "\n".join(lines), reply_markup=approval_keyboard(telegram_id))
-        _admin_notified[telegram_id] = now
-    except Exception:
-        logger.exception("Adminga yangi foydalanuvchi xabari yuborilmadi")
 
 
 async def notify_admin_returned_user(user):
@@ -969,7 +994,7 @@ async def handle_returning_user(update, user_id):
         logger.exception("Qaytgan foydalanuvchiga xabar yuborilmadi: %s", user_id)
 
     _admin_notified.pop(user_id, None)
-    await notify_admin_new_user(user_id)
+    await notify_admin_returned(user_id)
 
     callback = getattr(update, "callback_query", None)
 
@@ -1008,13 +1033,17 @@ async def accept_terms_flow(user_id, reply):
 
     status = effective_status(user)
 
-    if status == "pending":
-        # «Ha» klaviaturasi olib tashlanadi; so'rov endi adminga ketadi
+    if status in ("pending", "expired") and await may_connect(user):
+        # Eski «Ha, roziman» tugmasi hali ekranida turgan yangi foydalanuvchi: darhol ulanadi
+        await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
+        await start_first_login(user_id, lang)
+    elif status == "pending":
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
         await reply(pending_text(lang))
-        await notify_admin_new_user(user_id)
+        await notify_admin_returned(user_id)
     elif status == "approved":
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=main_keyboard(lang, user_id))
+        await start_first_login(user_id, lang)
     else:
         await reply(LANGUAGES[lang]["terms_accepted"], reply_markup=ReplyKeyboardRemove())
         await reply(
@@ -1246,6 +1275,11 @@ async def grant_access_handler(callback: CallbackQuery):
 
         if user.get("terms_accepted_at"):
             await send_main_menu_for_user(telegram_id, lang)
+
+            if not active:
+                await start_first_login(telegram_id, lang)
+        elif not await database.has_any_account(telegram_id):
+            await start_first_login(telegram_id, lang)   # shartlar qatori rasm ostida
         else:
             # Shartlar paydo bo'lishidan oldin so'rov yuborganlar: menyu o'rniga darhol oferta.
             # «Ha, roziman» bosilgach accept_terms_flow menyuni o'zi ochadi.
@@ -1320,6 +1354,7 @@ async def restore_user_handler(callback: CallbackQuery):
                 )
             )
             await send_main_menu_for_user(telegram_id, lang)
+            await start_first_login(telegram_id, lang)
     except TelegramForbiddenError as error:
         await reach.handle_unreachable(bot, telegram_id, error)
         await callback.message.answer("⚠️ Foydalanuvchiga xabar yetmadi — u botni yana bloklagan yoki akkaunti o'chirilgan.")
@@ -1462,13 +1497,17 @@ def find_login_images(uni=1):
     return [path for path in candidates if os.path.isfile(path)]
 
 
-async def send_login_intro(message: Message, lang: str, uni: int = 1):
+async def send_login_intro(message: Message, lang: str, uni: int = 1, terms: bool = False):
     """
     Tizimga kirishdan oldin: rasm + izoh («... shaxsiy profilingizga ulanishingiz zarur!»).
+    terms=True — shartlarni hali qabul qilmagan: ostida «Bot norasmiy. Davom etsangiz, ... rozisiz» qatori.
     Har bir sayt o'z rasmi va matni bilan. Rasm topilmasa yoki yuborib bo'lmasa, faqat matn.
     """
 
     caption = LANGUAGES[lang][LOGIN_INTROS[uni][2]]
+
+    if terms:
+        caption += "\n\n" + terms_line(lang)
 
     cache_key = "file_id" if uni == 1 else f"file_id_{uni}"
 
@@ -1513,8 +1552,14 @@ async def start_connect_handler(
     if user_id != OWNER_ID:
         user = await database.get_user(user_id)
 
-        if not user or user["status"] != "approved":
-            await message.answer(LANGUAGES[lang]["need_admin_approval"])
+        if not user:
+            await message.answer(START_FIRST_TEXT)
+            return
+
+        status = effective_status(user)
+
+        if status != "approved":
+            await show_access_status(message, status, lang)
             return
 
     # Ikki universitet: har birining holati va «kirish»/«chiqish» tugmalari
@@ -1522,36 +1567,167 @@ async def start_connect_handler(
     await send_connected_view(message, lang)
 
 
+def terms_line(lang):
+    """«Bot norasmiy. Davom etsangiz, foydalanish shartlariga rozisiz.» — shartlar so'zi havola."""
+
+    words = LANGUAGES[lang]["terms_line_link"]
+    link = f'<a href="{escape(OFFER_URL, quote=True)}">{words}</a>' if OFFER_URL else f"{words} (/oferta)"
+
+    return LANGUAGES[lang]["terms_line"].format(link=link)
+
+
+def first_login_keyboard(lang, uni):
+    """Hali menyusi yo'q yangi foydalanuvchi uchun: boshqa sayt, admin bilan aloqa, boshqa til."""
+
+    texts = LANGUAGES[lang]
+    other = 1 if uni == 2 else 2
+    other_lang = "ru" if lang == "uz" else "uz"
+
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=texts[f"first_uni{other}"], callback_data=f"first:uni{other}")],
+        [
+            InlineKeyboardButton(text=texts["support"], callback_data="first:support"),
+            InlineKeyboardButton(text=texts["first_lang"], callback_data=f"first:{other_lang}"),
+        ],
+    ])
+
+
+# Endi admin tasdig'isiz ham ulanish mumkin: bot orqali parol tanlab ko'rishning oldi olinadi
+LOGIN_FAIL_LIMIT = 5
+LOGIN_FAIL_WINDOW = 30 * 60   # soniya
+_login_failures = {}          # telegram_id -> xato urinishlar vaqti (time.monotonic)
+
+
+def recent_login_failures(user_id):
+    since = time.monotonic() - LOGIN_FAIL_WINDOW
+    recent = [moment for moment in _login_failures.get(user_id, []) if moment > since]
+
+    if recent:
+        _login_failures[user_id] = recent
+    else:
+        _login_failures.pop(user_id, None)
+
+    return len(recent)
+
+
+def note_login_failure(user_id):
+    recent_login_failures(user_id)
+    _login_failures.setdefault(user_id, []).append(time.monotonic())
+
+
+async def finish_connect(message: Message, user_id, lang, first, trial_until):
+    """Ulanish tugadi: menyu; birinchi marta bo'lsa — bepul hafta haqida va darhol haftalik jadval."""
+
+    texts = LANGUAGES[lang]
+    text = texts["main_menu"]
+
+    if trial_until:
+        text = texts["trial_started"].format(date=access.format_until(trial_until, lang))
+
+    await message.answer(text, reply_markup=main_keyboard(lang, user_id))
+
+    if first:
+        await send_schedule_to_user(message, user_id, lang)
+
+
 async def ask_login_again(message: Message, state: FSMContext, lang: str, uni: int):
     """Login yoki parol xato: avval login, keyin parol qaytadan so'raladi (rasmsiz)."""
+
+    first = bool((await state.get_data()).get("first"))
 
     await state.set_state(ConnectStates.waiting_for_username)
     await state.update_data(uni=uni, portal_username=None)
 
     key = "enter_username_moodle" if uni == 2 else "enter_username"
 
-    await message.answer(LANGUAGES[lang][key])
+    await message.answer(
+        LANGUAGES[lang][key], **({"reply_markup": first_login_keyboard(lang, uni)} if first else {})
+    )
 
 
-async def begin_login(message: Message, state: FSMContext, lang: str, uni: int):
-    """Tanlangan universitet uchun login -> parol jarayonini boshlaydi."""
+class UserChat:
+    """Foydalanuvchining o'z xabarisiz (masalan admin tasdiqlaganda) unga yozish: answer / answer_photo."""
+
+    def __init__(self, user_id):
+        self.user_id = user_id
+
+    async def answer(self, text, **kwargs):
+        return await bot.send_message(self.user_id, text, **kwargs)
+
+    async def answer_photo(self, photo, **kwargs):
+        return await bot.send_photo(self.user_id, photo, **kwargs)
+
+
+async def start_first_login(user_id, lang, uni=1, restart=False):
+    """
+    Hali hech bir saytga ulanmagan foydalanuvchi: rasm + izoh va email so'rovi o'zi chiqadi («Tizimga kirish»
+    tugmasini izlab yurmasin). Admin bilan suhbatga xalaqit bermaydi. restart=True — foydalanuvchining o'zi
+    so'radi (/start, tugma): yarim qolgan login kiritish boshidan boshlanadi.
+    """
+
+    if user_id == OWNER_ID or await database.has_any_account(user_id):
+        return
+
+    state = dp.fsm.get_context(bot, chat_id=user_id, user_id=user_id)
+    current = await state.get_state()
+
+    if current is not None and not (restart and current.startswith("ConnectStates:")):
+        return
+
+    await begin_login(
+        UserChat(user_id), state, lang, uni, terms=not await has_accepted_terms(user_id), first=True
+    )
+
+
+async def begin_login(message: Message, state: FSMContext, lang: str, uni: int, terms=False, first=False):
+    """
+    Tanlangan universitet uchun login -> parol jarayonini boshlaydi: 1) rasm + izoh, 2) email/login so'rovi;
+    u kiritilgach 3) parol so'raladi. first=True — o'zi chiqqan so'rov (start_first_login).
+    """
 
     await state.clear()
     await state.set_state(ConnectStates.waiting_for_username)
-    await state.update_data(uni=uni)
+    await state.update_data(uni=uni, first=first)
 
-    if uni == 2:
-        # 1) rasm + izoh, 2) login so'rovi; login kiritilgach 3) parol so'raladi
-        await send_login_intro(message, lang, uni=2)
-        await message.answer(LANGUAGES[lang]["enter_username_moodle"])
-        return
-
-    # Avval rasm va tushuntirish, keyin email so'raladi
-    await send_login_intro(message, lang)
+    await send_login_intro(message, lang, uni=uni, terms=terms)
 
     await message.answer(
-        LANGUAGES[lang]["enter_username"]
+        LANGUAGES[lang]["enter_username_moodle" if uni == 2 else "enter_username"],
+        **({"reply_markup": first_login_keyboard(lang, uni)} if first else {})
     )
+
+
+@dp.callback_query(F.data.startswith("first:"))
+async def first_login_callback(callback: CallbackQuery, state: FSMContext):
+    """Yangi foydalanuvchining email so'rovi ostidagi tugmalar: boshqa sayt / admin bilan aloqa / til."""
+
+    await safe_answer(callback)
+
+    user_id = callback.from_user.id
+    action = callback.data.split(":", 1)[1]
+    user = await database.get_user(user_id)
+
+    if not user or not await may_connect(user) or await database.has_any_account(user_id):
+        return   # eski xabardagi tugma: allaqachon ulangan yoki ruxsat yo'q
+
+    lang = user.get("language") if user.get("language") in LANGUAGES else "uz"
+
+    if action == "support":
+        await state.clear()
+        await state.set_state(SupportStates.chatting)
+        await bot.send_message(user_id, LANGUAGES[lang]["support_open"], reply_markup=support_keyboard(lang))
+        return
+
+    if action in LANGUAGES:
+        lang = action
+        await database.set_user_language(user_id, lang)
+
+    uni = 2 if action == "uni2" else 1
+
+    if action in LANGUAGES and (await state.get_data()).get("uni") == 2:
+        uni = 2   # til almashtirilganda tanlangan sayt saqlanadi
+
+    await start_first_login(user_id, lang, uni=uni, restart=True)
 
 
 # Buyruq orqali hisob ulash
@@ -1611,7 +1787,7 @@ async def cancel_connect_handler(
 
     await message.answer(
         LANGUAGES[lang]["support_closed" if is_state(current_state, SupportStates.chatting) else "cancelled"],
-        reply_markup=main_keyboard(lang, message.from_user.id)
+        reply_markup=await keyboard_for(message.from_user.id, lang)
     )
 
 
@@ -1633,7 +1809,11 @@ async def receive_username_handler(
     # "/buyruq" login emas: jarayon bekor qilinadi, tugmalar qayta ochiladi
     if message.text and message.text.startswith("/"):
         await state.clear()
-        await send_greeting(message, lang)
+        lang = await get_approved_lang(message)
+
+        if lang:
+            await send_greeting(message, lang)
+
         return
 
     if not message.text:
@@ -1643,6 +1823,14 @@ async def receive_username_handler(
         return
 
     username = message.text.strip()
+
+    # Email so'rovi o'zi chiqqan (start_first_login): foydalanuvchi oddiy gap yozgan bo'lishi mumkin
+    if "@" not in username:
+        data = await state.get_data()
+
+        if data.get("first") and data.get("uni") != 2:
+            await message.answer(LANGUAGES[lang]["not_email"])
+            return
 
     if not username or len(username) > 255:
         await delete_sensitive_message(message)
@@ -1656,6 +1844,10 @@ async def receive_username_handler(
         await message.answer(LANGUAGES[lang]["cannot_delete_login"])
         await state.clear()
         return
+
+    # Rasm ostida «Davom etsangiz, foydalanish shartlariga rozisiz» deyilgan: login yuborildi — davom etdi
+    if not await has_accepted_terms(user_id):
+        await database.accept_terms(user_id)
 
     await state.update_data(
         portal_username=username
@@ -1720,6 +1912,23 @@ async def receive_password_handler(
         )
         return
 
+    if user_id != OWNER_ID:
+        user = await database.get_user(user_id)
+
+        # Login kiritayotganda admin bloklagan yoki muddati tugagan bo'lishi mumkin
+        if not user or not await may_connect(user):
+            await state.clear()
+
+            if user:
+                await show_access_status(message, effective_status(user), lang)
+
+            return
+
+    if recent_login_failures(user_id) >= LOGIN_FAIL_LIMIT:
+        await state.clear()
+        await message.answer(LANGUAGES[lang]["login_limit"])
+        return
+
     if data.get("uni") == 2:
         await connect_moodle_account(message, state, user_id, lang, username, password)
         return
@@ -1766,7 +1975,9 @@ async def receive_password_handler(
             )
             return
 
-        # 3. Login va parolni shifrlab bazaga saqlaymiz
+        # 3. Birinchi ulanish bo'lsa bepul hafta boshlanadi; login va parolni shifrlab bazaga saqlaymiz
+        first, trial_until = await database.mark_connected(user_id, trial_end())
+
         await database.save_student_credentials(
             telegram_id=user_id,
             username=username,
@@ -1787,11 +1998,6 @@ async def receive_password_handler(
             LANGUAGES[lang]["credentials_saved"]
         )
 
-        await message.answer(
-            LANGUAGES[lang]["main_menu"],
-            reply_markup=main_keyboard(lang, user_id)
-        )
-
         # Profildan ismni fonda olamiz (kutdirmaydi, muvaffaqiyatsiz bo'lsa jim)
         start_background(_fetch_name_and_update(user_id, username, password))
 
@@ -1801,7 +2007,11 @@ async def receive_password_handler(
             user_id
         )
 
+        await finish_connect(message, user_id, lang, first, trial_until)
+
     except PortalAuthenticationError:
+        note_login_failure(user_id)
+
         # Login yoki parol portal tomonidan qabul qilinmadi
         logger.warning(
             "Universitet sayti login ma'lumotlarini qabul qilmadi. "
@@ -1842,6 +2052,7 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
         info, events = await moodle_portal.connect(username, password)
 
     except moodle_portal.MoodleAuthenticationError:
+        note_login_failure(user_id)
         logger.warning("do-kazankiu.ru login/parolni qabul qilmadi. ID: %s", user_id)
         await status_message.edit_text(texts["wrong_credentials"])
 
@@ -1869,6 +2080,8 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
     group_name = ", ".join(group["name"] for group in info["groups"])
 
     try:
+        first, trial_until = await database.mark_connected(user_id, trial_end())
+
         await database.save_moodle_account(
             user_id, username, password,
             info.get("full_name"), group_name,
@@ -1896,9 +2109,10 @@ async def connect_moodle_account(message, state, user_id, lang, username, passwo
         texts["moodle_connected"].format(group=escape(group_name), count=this_week)
     )
 
-    await message.answer(texts["main_menu"], reply_markup=main_keyboard(lang, user_id))
-
     logger.info("do-kazankiu.ru hisobi ulandi (%s). Telegram ID: %s", group_name, user_id)
+
+    await finish_connect(message, user_id, lang, first, trial_until)
+
 
 # ==========================================
 # YANGI IMKONIYATLAR: KEYINGI DARS, SOZLAMALAR, BUYRUQLAR, ADMIN
@@ -1911,7 +2125,8 @@ REMIND_OPTIONS = (5, 10, 15, 30)
 
 async def get_support_lang(message: Message):
     """
-    «💬 Admin bilan aloqa» uchun: tasdiqlanganlar VA muddati tugaganlar (obuna chekini yuborish uchun).
+    «💬 Admin bilan aloqa» uchun: faollar, muddati tugaganlar (obuna chekini yuborish uchun) VA hali
+    ulanmagan yangi foydalanuvchilar (kira olmayotgan bo'lsa, so'rashi uchun).
     Boshqalarga — odatdagi holat xabari, None.
     """
 
@@ -1920,7 +2135,9 @@ async def get_support_lang(message: Message):
     if user_id != OWNER_ID:
         user = await database.get_user(user_id)
 
-        if user and effective_status(user) == "expired":
+        if effective_status(user) == "expired" or (
+            effective_status(user) == "pending" and await may_connect(user)
+        ):
             lang = await database.get_user_language(user_id)
             return lang if lang in LANGUAGES else "uz"
 
@@ -2518,7 +2735,9 @@ async def leave_flow(message: Message, state: FSMContext, lang: str):
 
     if is_state(current, SupportStates.chatting):
         # Suhbatdan chiqildi: oddiy menyu qaytadi
-        await message.answer(LANGUAGES[lang]["support_closed"], reply_markup=main_keyboard(lang, message.from_user.id))
+        await message.answer(
+            LANGUAGES[lang]["support_closed"], reply_markup=await keyboard_for(message.from_user.id, lang)
+        )
     else:
         await message.answer(LANGUAGES[lang]["cancelled"])
 
@@ -2667,7 +2886,7 @@ async def account_callback(callback: CallbackQuery, state: FSMContext = None):
             if state is None or target is None or not hasattr(target, "answer"):
                 await bot.send_message(user_id, texts["generic_error"])
             else:
-                await begin_login(target, state, lang, uni)
+                await begin_login(target, state, lang, uni, terms=not await has_accepted_terms(user_id))
 
         elif action in ("out", "out2"):
             uni = 2 if action == "out2" else 1
@@ -2724,7 +2943,7 @@ async def stats_command(message: Message):
         "📊 <b>Statistika</b>\n\n"
         f"👥 Jami: {sum(by_status.values())}\n"
         f"✅ Tasdiqlanganlar: {by_status.get('approved', 0)}\n"
-        f"⏳ Kutilmoqda: {by_status.get('pending', 0)}\n"
+        f"⏳ Hali ulanmagan: {by_status.get('pending', 0)}\n"
         f"❌ Rad etilganlar: {by_status.get('rejected', 0)}\n"
         f"🚫 Bloklanganlar: {by_status.get('blocked', 0)}\n"
         f"⌛ Muddati tugaganlar: {by_status.get('expired', 0)}\n"
@@ -3265,6 +3484,10 @@ async def support_end_handler(message: Message, state: FSMContext):
         LANGUAGES[lang]["support_closed"], reply_markup=await keyboard_for(message.from_user.id, lang)
     )
 
+    # Hali ulanmagan foydalanuvchi savolidan keyin yana email so'roviga qaytadi
+    if await may_connect(await database.get_user(message.from_user.id)):
+        await start_first_login(message.from_user.id, lang)
+
 
 async def support_chat_handler(message: Message, state: FSMContext):
     """Suhbat rejimidagi foydalanuvchi xabari → adminga."""
@@ -3426,8 +3649,8 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
         await state.set_state(AdminStates.broadcast)
         await state.update_data(broadcast_text=None)
         await callback.message.answer(
-            "📣 Barcha faol foydalanuvchilarga yuboriladigan xabarni yuboring: matn, video, rasm yoki fayl "
-            "(tushuntirishni videoning izohiga yozsangiz bo'ladi).\nBekor qilish: /cancel"
+            "📣 Yuboriladigan xabarni yuboring: matn, video, rasm yoki fayl "
+            "(tushuntirishni videoning izohiga yozsangiz bo'ladi). Kimga yuborishni keyin tanlaysiz.\nBekor qilish: /cancel"
         )
 
     elif action == "bc_go":
@@ -3440,7 +3663,7 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
             return
 
         audience = parts[2] if len(parts) > 2 and parts[2] in BROADCAST_AUDIENCE else "active"
-        ids = await database.get_broadcast_ids(audience)
+        ids = await _broadcast_ids(audience)
         start_background(_run_broadcast(ids, text, callback.message, copy_from=copy_from))
         await edit_or_send(
             callback,
@@ -3515,10 +3738,20 @@ async def _broadcast_counts():
     return {
         "active": len(await database.get_broadcast_ids("active")),
         "expired": len(await database.get_broadcast_ids("expired")),
+        "unconnected": len(await _broadcast_ids("unconnected")),
     }
 
 
-BROADCAST_AUDIENCE = {"active": "faol", "expired": "muddati tugagan", "both": "faol va muddati tugagan"}
+async def _broadcast_ids(audience):
+    """Qabul qiluvchilar; «ulanmaganlar» ga adminning o'zi kirmaydi."""
+
+    ids = await database.get_broadcast_ids(audience)
+
+    return [uid for uid in ids if uid != OWNER_ID] if audience == "unconnected" else ids
+
+
+BROADCAST_AUDIENCE = {"active": "faol", "expired": "muddati tugagan", "both": "faol va muddati tugagan",
+                      "unconnected": "hali ulanmagan"}
 
 
 dp.message.register(admin_find_handler, AdminStates.find)
@@ -3551,7 +3784,7 @@ async def support_callback(callback: CallbackQuery, state: FSMContext):
 
         user = await database.get_user(user_id) if user_id != OWNER_ID else None
 
-        if user_id != OWNER_ID and effective_status(user) not in ("approved", "expired"):
+        if user_id != OWNER_ID and effective_status(user) != "expired" and not await may_connect(user):
             await safe_answer(callback)
             return
 

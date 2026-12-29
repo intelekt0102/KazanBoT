@@ -2,7 +2,7 @@
 Admin panel: buyruq yozmasdan, tugmalar orqali boshqarish (faqat OWNER_ID uchun, o'zbek tilida).
 
 «🛠 Admin panel» (admin menyusida) →
-  📊 Statistika · 👥 Foydalanuvchilar · ⏳ Kutayotganlar · ⌛ Muddati tugayotganlar
+  📊 Statistika · 👥 Foydalanuvchilar · 🔌 Ulanmaganlar · ⌛ Muddati tugayotganlar
   🔍 Foydalanuvchini topish · 📣 Hammaga xabar
 Foydalanuvchi kartochkasi: muddat berish/uzaytirish, bloklash/blokdan chiqarish, xabar yozish.
 
@@ -25,7 +25,7 @@ STATUS_ICONS = {
 }
 
 STATUS_NAMES = {
-    "approved": "faol", "pending": "tasdiq kutmoqda", "rejected": "rad etilgan",
+    "approved": "faol", "pending": "hali ulanmagan", "rejected": "rad etilgan",
     "blocked": "bloklangan", "expired": "muddati tugagan", "left": "botni tark etgan",
 }
 
@@ -66,7 +66,7 @@ def status_name(row, status=None):
 
 LIST_TITLES = {
     "all": "👥 <b>Foydalanuvchilar</b>",
-    "pending": "⏳ <b>Tasdiq kutayotganlar</b>",
+    "pending": "🔌 <b>Hali saytga ulanmaganlar</b>\n🔄 — botga qaytgan, tasdig'ingizni kutmoqda",
     "expiring": "⌛ <b>Muddati 7 kun ichida tugaydiganlar va tugaganlar</b>",
     "connected": "🔐 <b>Saytlarga ulanganlar</b>",
 }
@@ -77,7 +77,7 @@ SITES_LEGEND = "UZ — uz.do-kazankiu.ru (o'zbek platformasi)\nRU — do-kazanki
 
 LIST_EMPTY = {
     "all": "Foydalanuvchilar yo'q.",
-    "pending": "Tasdiq kutayotgan foydalanuvchi yo'q.",
+    "pending": "Ulanmagan foydalanuvchi yo'q.",
     "expiring": "Muddati yaqinda tugaydigan foydalanuvchi yo'q.",
     "connected": "Hali hech kim saytga ulanmagan.",
 }
@@ -94,7 +94,7 @@ def panel_text():
 def panel_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [_btn("📊 Statistika", "adm:stats"), _btn("👥 Foydalanuvchilar", "adm:list:all:0")],
-        [_btn("⏳ Kutayotganlar", "adm:list:pending:0"), _btn("⌛ Muddati tugayotganlar", "adm:list:expiring:0")],
+        [_btn("🔌 Ulanmaganlar", "adm:list:pending:0"), _btn("⌛ Muddati tugayotganlar", "adm:list:expiring:0")],
         [_btn("🔍 Foydalanuvchini topish", "adm:find"), _btn("📣 Hammaga xabar", "adm:bc")],
         [_btn("🔐 Saytlarga ulanganlar", "adm:list:connected:0")],
         [_btn("📵 Bloklaganlarni tekshirish", "adm:reach")],
@@ -113,7 +113,7 @@ def stats_text(stats, uni1_label, uni2_label):
         "📊 <b>Statistika</b>\n\n"
         f"👥 Jami: {sum(by_status.values())}\n"
         f"✅ Faol: {by_status.get('approved', 0)}\n"
-        f"⏳ Tasdiq kutmoqda: {by_status.get('pending', 0)}\n"
+        f"⏳ /start bosgan, ulanmagan: {by_status.get('pending', 0)}\n"
         f"⌛ Muddati tugagan: {by_status.get('expired', 0)}\n"
         f"🚫 Bloklangan: {by_status.get('blocked', 0)}\n"
         f"❌ Rad etilgan: {by_status.get('rejected', 0)}\n"
@@ -303,6 +303,7 @@ def broadcast_confirm(text, counts, media=None):
         counts = {"active": counts, "expired": 0}
 
     active, expired = counts.get("active", 0), counts.get("expired", 0)
+    unconnected = counts.get("unconnected", 0)
     preview = escape(text if len(text) <= 1500 else text[:1500] + "…")
 
     if media:
@@ -314,10 +315,14 @@ def broadcast_confirm(text, counts, media=None):
         rows.append([_btn(f"⌛ Muddati tugaganlarga ({expired})", "adm:bc_go:expired")])
         rows.append([_btn(f"👥 Ikkalasiga ({active + expired})", "adm:bc_go:both")])
 
+    if unconnected:
+        rows.append([_btn(f"🔌 Ulanmaganlarga ({unconnected})", "adm:bc_go:unconnected")])
+
     rows.append([_btn("❌ Bekor qilish", "adm:bc_no")])
 
     return (
         f"📣 <b>Hammaga xabar</b>\n\n{preview}\n\n"
-        f"Kimga yuborilsin?\n✅ Faol: {active}\n⌛ Muddati tugagan: {expired}",
+        f"Kimga yuborilsin?\n✅ Faol: {active}\n⌛ Muddati tugagan: {expired}"
+        + (f"\n🔌 Hali saytga ulanmagan: {unconnected}" if unconnected else ""),
         InlineKeyboardMarkup(inline_keyboard=rows),
     )

@@ -132,6 +132,25 @@ async def connect_db():
                 ADD COLUMN IF NOT EXISTS left_reason TEXT
         """)
 
+        # Saytga BIRINCHI marta ulangan vaqt (chiqib ketsa ham o'chmaydi): bepul hafta bir marta beriladi,
+        # admin ro'yxatida yangi ulanganlar boshida turadi
+        await conn.execute("""
+            ALTER TABLE users
+                ADD COLUMN IF NOT EXISTS connected_at TIMESTAMPTZ
+        """)
+
+        # Bu ustun paydo bo'lishidan oldin ulanganlar
+        await conn.execute("""
+            UPDATE users u
+            SET connected_at = COALESCE(
+                (SELECT c.updated_at FROM student_credentials c WHERE c.telegram_id = u.telegram_id),
+                u.created_at, NOW()
+            )
+            WHERE u.connected_at IS NULL
+              AND (EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = u.telegram_id)
+                   OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = u.telegram_id))
+        """)
+
         # Admin bilan suhbat: qaysi chatdagi qaysi xabar qaysi suhbatdoshga tegishli
         # (Telegram'da xabarga «Javob berish» qilinganda kimga yuborishni bilish uchun)
         await conn.execute("""
@@ -178,20 +197,22 @@ async def close_db():
         pool = None
 
 
-async def register_user(telegram_id, full_name, username):
+async def register_user(telegram_id, full_name, username, language="uz"):
+    """language — faqat YANGI foydalanuvchi uchun boshlang'ich til (mavjud foydalanuvchining tili o'zgarmaydi)."""
+
     async with pool.acquire() as conn:
 
         await conn.execute("""
             INSERT INTO users (
-                telegram_id, full_name, username
+                telegram_id, full_name, username, language
             )
-            VALUES ($1, $2, $3)
+            VALUES ($1, $2, $3, $4)
             ON CONFLICT (telegram_id)
             DO UPDATE SET
                 full_name = EXCLUDED.full_name,
                 username = EXCLUDED.username,
                 updated_at = NOW()
-        """, telegram_id, full_name, username)
+        """, telegram_id, full_name, username, language)
 
         user = await conn.fetchrow("""
             SELECT status FROM users
@@ -273,6 +294,45 @@ async def grant_access(telegram_id, until, period):
                 updated_at = NOW()
             WHERE telegram_id = $1
         """, telegram_id, until, period)
+
+
+async def mark_connected(telegram_id, trial_until, trial_period="1w"):
+    """
+    Foydalanuvchi universitet saytiga ulandi. BIRINCHI marta bo'lsa connected_at yoziladi va bepul hafta
+    boshlanadi: yangi foydalanuvchiga hamda oldin 1 hafta berilgan, lekin hech qachon ulanmaganga.
+    Boshqa muddatlar (1 oy, umrbod, ...), bloklangan va rad etilganlar o'zgarmaydi.
+    Qaytaradi: (birinchi marta ulandimi, bepul hafta tugash vaqti yoki None).
+    """
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            until = await conn.fetchval("""
+                UPDATE users
+                SET status = 'approved',
+                    access_until = GREATEST(access_until, $2),
+                    access_period = $3,
+                    expiry_warned = FALSE,
+                    connected_at = NOW(),
+                    left_at = NULL,
+                    left_reason = NULL,
+                    updated_at = NOW()
+                WHERE telegram_id = $1
+                  AND connected_at IS NULL
+                  AND ((status = 'pending' AND access_period IS NULL)
+                       OR (status IN ('approved', 'expired') AND access_period = $3))
+                RETURNING access_until
+            """, telegram_id, trial_until, trial_period)
+
+            if until is not None:
+                return True, until
+
+            first = await conn.fetchval("""
+                UPDATE users SET connected_at = NOW()
+                WHERE telegram_id = $1 AND connected_at IS NULL
+                RETURNING TRUE
+            """, telegram_id)
+
+    return bool(first), None
 
 
 async def end_access(telegram_id):
@@ -972,17 +1032,33 @@ async def list_users(limit=30):
         return await conn.fetch("""
             SELECT telegram_id, full_name, username, status, access_until, access_period, left_reason
             FROM users
-            ORDER BY created_at DESC
+            ORDER BY connected_at DESC NULLS LAST, created_at DESC
             LIMIT $1
         """, limit)
 
 
 # ---------- Admin panel ----------
 
+_NO_ACCOUNT = (
+    "NOT EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = users.telegram_id) "
+    "AND NOT EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = users.telegram_id)"
+)
+
+# Hozir ulana oladigan, lekin hech bir saytga ulanmaganlar (main.may_connect bilan bir xil qoida):
+# yangi foydalanuvchilar, faollar va bepul haftasi ulanmasdan o'tib ketganlar
+_UNCONNECTED = f"""
+    ({_NO_ACCOUNT}) AND (
+        (status = 'pending' AND access_period IS NULL)
+        OR (status = 'approved' AND (access_until IS NULL OR access_until > NOW()))
+        OR (status IN ('approved', 'expired') AND access_period = '1w' AND connected_at IS NULL)
+    )
+"""
+
 _USER_FILTERS = {
-    # nomi: (WHERE sharti, tartib)
-    "all": ("TRUE", "created_at DESC"),
-    "pending": ("status = 'pending'", "created_at DESC"),
+    # nomi: (WHERE sharti, tartib). Yangi ulanganlar — boshida
+    "all": ("TRUE", "connected_at DESC NULLS LAST, created_at DESC"),
+    # hali ulanmaganlar + qaytgan, admin tasdig'ini kutayotganlar
+    "pending": (f"status = 'pending' OR ({_UNCONNECTED})", "(status = 'pending' AND access_period IS NOT NULL) DESC, created_at DESC"),
     # muddati 7 kun ichida tugaydiganlar va allaqachon tugaganlar
     "expiring": (
         "(status = 'expired') OR (status = 'approved' AND access_until IS NOT NULL "
@@ -993,7 +1069,7 @@ _USER_FILTERS = {
     "connected": (
         "EXISTS (SELECT 1 FROM student_credentials c WHERE c.telegram_id = users.telegram_id) "
         "OR EXISTS (SELECT 1 FROM moodle_accounts m WHERE m.telegram_id = users.telegram_id)",
-        "full_name ASC NULLS LAST",
+        "connected_at DESC NULLS LAST",
     ),
 }
 
@@ -1062,13 +1138,15 @@ async def get_broadcast_ids(audience="active"):
     Hammaga xabar qabul qiluvchilari:
     active — faollar (tasdiqlangan, muddati tugamagan); expired — muddati tugaganlar
     (holati 'expired' yoki muddati o'tib, fon tekshiruvi hali belgilamagan); both — ikkalasi.
-    Botni tark etgan, bloklangan, rad etilgan va tasdiq kutayotganlar kirmaydi.
+    unconnected — hali hech bir saytga ulanmaganlar (/start bosib, to'xtab qolganlar ham).
+    Botni tark etgan, bloklangan va rad etilganlar kirmaydi.
     """
 
     conditions = {
         "active": "status = 'approved' AND (access_until IS NULL OR access_until > NOW())",
         "expired": "status = 'expired' OR (status = 'approved' AND access_until <= NOW())",
     }
+    conditions["unconnected"] = _UNCONNECTED
     conditions["both"] = f"({conditions['active']}) OR ({conditions['expired']})"
 
     async with pool.acquire() as conn:

@@ -7,7 +7,8 @@ EXTRA_TEXTS = {
         "loading": "⏳ Yuklanmoqda...",
         "connect_first": "Avval «🔐 Tizimga kirish/chiqish» tugmasi orqali universitet hisobingizga kiring.",
         "fetch_error": "❌ Jadvalni olishda xatolik yuz berdi.\n\nUniversitet saytidagi shaxsiy ma'lumotlaringizni tekshiring yoki keyinroq urinib ko‘ring.",
-        "login_intro": "Darslar haqidagi ma’lumotlarni olish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
+        "login_intro": "Botdan foydalanish uchun uz.do-kazankiu.ru saytidagi shaxsiy profilingizga ulanishingiz zarur!",
+        "not_email": "Bu emailga o‘xshamaydi. uz.do-kazankiu.ru saytidagi emailingizni kiriting.",
         "need_admin_approval": "Avval administrator tasdig‘idan o‘tishingiz kerak.",
         "bad_login": "Login noto‘g‘ri yoki juda uzun. Iltimos, qayta yuboring.",
         "cannot_delete_login": (
@@ -161,23 +162,21 @@ EXTRA_TEXTS = {
         "support_reply_btn": "↩️ Javob yozish",
         # Yangi foydalanuvchi /start bosganda (til tanlashdan oldin)
         "intro": (
-            "👋 Assalomu alaykum, {name}!\n\n"
-            "🤖 Ushbu bot — vaqtingizni tejash va dars jadvalingizni tezroq bilish uchun shaxsiy yordamchidir:\n"
-            "• Dars holati va jadval bo‘yicha boshlanish vaqti\n"
-            "• Dars oldidan eslatma\n"
-            "• Dars jadvali o‘zgargani haqida ogohlantiruv va hokazo\n\n"
-            "❗️ Bot <b>pullik!</b>\n\n"
-            "🎁 Dastlabki 1 hafta — <b>BEPUL!</b>\n\n"
-            "💳 Keyin obuna narxlari:\n"
-            "• 1 oy — 15 000 so‘m\n"
-            "• 3 oy — 39 000 so‘m\n"
-            "• 6 oy — 69 000 so‘m\n"
-            "• 1 yil — 119 000 so‘m (4 oy bepul!)\n\n"
-            "Tilni tanlang / Выберите язык:"
+            "👋 Assalomu alaykum, Qozon Islom universitetining dars jadvali haqida ma’lumot beruvchi botiga xush kelibsiz."
         ),
-        "pending": (
-            "⏳ So‘rovingiz adminga yuborildi. Tasdiqlangach, 1 haftalik bepul foydalanish boshlanadi.\n\n"
+        # Rasm ostida, shartlarni hali qabul qilmaganlarga ({link} — bosiladigan so'zlar)
+        "terms_line": "<i>Bot norasmiy. Davom etsangiz, {link} rozisiz.</i>",
+        "terms_line_link": "foydalanish shartlariga",
+        "first_uni1": "🇺🇿 O‘zbek platformasi (uz.do-kazankiu.ru)",
+        "first_uni2": "🇷🇺 Rus platformasi (do-kazankiu.ru)",
+        "first_lang": "🌐 Русский язык",
+        "login_limit": "⚠️ Login yoki parol bir necha marta noto‘g‘ri kiritildi. Yarim soatdan keyin /start ni bosib, qayta urinib ko‘ring.",
+        "trial_started": (
+            "🎁 <b>1 haftalik bepul foydalanish boshlandi!</b>\n"
+            "🗓 {date} gacha\n\n"
+            "💳 Keyin obuna: 1 oy — 15 000 so‘m."
         ),
+        "pending": "⏳ So‘rovingiz adminga yuborildi. Admin tasdiqlagach, bot yana ishlaydi.",
         "pay_card": "💳 Karta: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Foydalanish shartlari</b>\n\n"
@@ -208,7 +207,16 @@ EXTRA_TEXTS = {
         "access_line": "🗓 Foydalanish muddati: <b>{value}</b>",
         "access_granted": "✅ So‘rovingiz tasdiqlandi! Endi botdan foydalanishingiz mumkin.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
         "access_extended": "🔄 Foydalanish muddatingiz yangilandi.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
-        "access_warning": "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi. Uzaytirish uchun adminga murojaat qiling.",
+        "access_warning": (
+            "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi.\n\n"
+            "💳 <b>Obuna narxlari:</b>\n"
+            "• 1 oy — 15 000 so‘m\n"
+            "• 3 oy — 39 000 so‘m <i>(tejamli)</i>\n"
+            "• 6 oy — 69 000 so‘m\n"
+            "• 1 yil — 119 000 so‘m <i>(eng foydali)</i>\n\n"
+            "Uzaytirish uchun to‘lovni <code>{card}</code> kartaga o‘tkazib, chekni "
+            "«💬 Admin bilan aloqa» orqali yuboring."
+        ),
         "expired": (
             "🙏 Botdan foydalanganingiz uchun rahmat!\n\n"
             "Foydalanish muddatingiz tugadi. Shu vaqt ichida bot sizga dars jadvalini ko‘rsatib, "
@@ -272,7 +280,8 @@ EXTRA_TEXTS = {
         "loading": "⏳ Загрузка...",
         "connect_first": "🔐 Сначала войдите в личный профиль на сайте университета кнопкой «🔐 Вход/выход».",
         "fetch_error": "❌ Не удалось получить расписание.\n\nПроверьте данные аккаунта или попробуйте позже.",
-        "login_intro": "Чтобы получать информацию о занятиях, необходимо подключиться к вашему личному профилю на сайте uz.do-kazankiu.ru!",
+        "login_intro": "Чтобы пользоваться ботом, необходимо подключиться к вашему личному профилю на сайте uz.do-kazankiu.ru!",
+        "not_email": "Это не похоже на email. Введите email, как на сайте uz.do-kazankiu.ru.",
         "need_admin_approval": "Сначала необходимо дождаться одобрения администратора.",
         "bad_login": "Логин неверный или слишком длинный. Пожалуйста, отправьте ещё раз.",
         "cannot_delete_login": (
@@ -424,25 +433,20 @@ EXTRA_TEXTS = {
         "support_from_admin": "👨‍💼 <b>Ответ администратора:</b>",
         "support_reply_btn": "↩️ Ответить",
         "intro": (
-            "👋 Здравствуйте, {name}!\n\n"
-            "🤖 Этот бот — ваш личный помощник для экономии времени и быстрого доступа к расписанию занятий:\n"
-            "📅 занятия на сегодня, завтра и неделю\n"
-            "🔔 уведомление о начале занятия по расписанию\n"
-            "⏰ напоминание перед занятием и утреннее расписание\n\n"
-            "❗️ Бот <b>платный!</b>\n\n"
-            "🎁 Первая неделя — <b>БЕСПЛАТНО!</b>\n\n"
-            "💳 Далее стоимость подписки:\n"
-            "• 1 месяц — 15 000 сум\n"
-            "• 3 месяца — 39 000 сум\n"
-            "• 6 месяцев — 69 000 сум\n"
-            "• 1 год — 119 000 сум (4 месяца в подарок!)\n\n"
-            "Tilni tanlang / Выберите язык:"
+            "👋 Ассаляму алейкум! Добро пожаловать в бот с информацией о расписании занятий Казанского исламского университета."
         ),
-        "pending": (
-            "⏳ Ваша заявка отправлена администратору. После одобрения начнётся бесплатная неделя.\n\n"
-            "Для оплаты: переведите на карту → отправьте чек через «💬 Связь с админом» → "
-            "администратор продлит доступ."
+        "terms_line": "<i>Бот неофициальный. Продолжая, вы соглашаетесь с {link}.</i>",
+        "terms_line_link": "условиями использования",
+        "first_uni1": "🇺🇿 Узбекская платформа (uz.do-kazankiu.ru)",
+        "first_uni2": "🇷🇺 Русская платформа (do-kazankiu.ru)",
+        "first_lang": "🌐 O‘zbek tili",
+        "login_limit": "⚠️ Логин или пароль несколько раз введены неверно. Попробуйте снова через полчаса: нажмите /start.",
+        "trial_started": (
+            "🎁 <b>Началась бесплатная неделя!</b>\n"
+            "🗓 До {date}\n\n"
+            "💳 Далее подписка: 1 месяц — 15 000 сум."
         ),
+        "pending": "⏳ Ваша заявка отправлена администратору. После подтверждения бот снова заработает.",
         "pay_card": "💳 Карта: <code>{card}</code>",
         "terms_prompt": (
             "📄 <b>Условия использования</b>\n\n"
@@ -472,7 +476,16 @@ EXTRA_TEXTS = {
         "access_line": "🗓 Срок доступа: <b>{value}</b>",
         "access_granted": "✅ Ваша заявка одобрена! Теперь вы можете пользоваться ботом.\n\n🗓 Срок доступа: <b>{value}</b>",
         "access_extended": "🔄 Срок вашего доступа обновлён.\n\n🗓 Срок доступа: <b>{value}</b>",
-        "access_warning": "⏳ Срок вашего доступа к боту закончится <b>{date}</b>. Чтобы продлить, обратитесь к администратору.",
+        "access_warning": (
+            "⏳ Срок вашего доступа к боту закончится <b>{date}</b>.\n\n"
+            "💳 <b>Стоимость подписки:</b>\n"
+            "• 1 месяц — 15 000 сум\n"
+            "• 3 месяца — 39 000 сум <i>(выгодно)</i>\n"
+            "• 6 месяцев — 69 000 сум\n"
+            "• 1 год — 119 000 сум <i>(выгоднее всего)</i>\n\n"
+            "Чтобы продлить, переведите оплату на карту <code>{card}</code> и отправьте чек через "
+            "«💬 Связь с админом»."
+        ),
         "expired": (
             "🙏 Спасибо, что пользуетесь ботом!\n\n"
             "Срок вашего доступа закончился. Всё это время бот показывал вам расписание "
