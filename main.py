@@ -470,7 +470,7 @@ async def keyboard_for(user_id, lang):
         status = effective_status(user)
 
         if status in ("pending", "expired") and await may_connect(user):
-            return first_menu_keyboard(lang)
+            return first_menu_keyboard(lang)   # o'zbek platformasi — asosiy
 
         if status == "expired":
             return expired_keyboard(lang)
@@ -1571,25 +1571,26 @@ async def start_connect_handler(
     await send_connected_view(message, lang)
 
 
-def first_menu_keyboard(lang):
-    """Hali saytga ulanmagan foydalanuvchining pastki menyusi: til tanlash va admin bilan aloqa."""
+def first_menu_keyboard(lang, uni=1):
+    """
+    Hali saytga ulanmagan foydalanuvchining pastki menyusi: boshqa platformaga o'tish (asosiysi — o'zbek
+    platformasi, rus platformasi tanlov sifatida), til tanlash va admin bilan aloqa.
+    """
 
     texts = LANGUAGES[lang]
+    other = 1 if uni == 2 else 2
 
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=texts["change_language"]), KeyboardButton(text=texts["support"])]],
+        keyboard=[
+            [KeyboardButton(text=texts[f"first_uni{other}"])],
+            [KeyboardButton(text=texts["change_language"]), KeyboardButton(text=texts["support"])],
+        ],
         resize_keyboard=True,
     )
 
 
-def first_login_keyboard(lang, uni):
-    """Email/login so'rovi ostida: boshqa platformaga ulanish."""
-
-    other = 1 if uni == 2 else 2
-
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=LANGUAGES[lang][f"first_uni{other}"], callback_data=f"first:uni{other}")
-    ]])
+# Pastki menyudagi platforma tugmalari (ikkala tilda): matn -> sayt raqami
+FIRST_UNI_LABELS = {LANGUAGES[_l][f"first_uni{_u}"]: _u for _l in LANGUAGES for _u in (1, 2)}
 
 
 # Endi admin tasdig'isiz ham ulanish mumkin: bot orqali parol tanlab ko'rishning oldi olinadi
@@ -1652,16 +1653,13 @@ async def offer_other_platform(message: Message, user_id, lang):
 async def ask_login_again(message: Message, state: FSMContext, lang: str, uni: int):
     """Login yoki parol xato: avval login, keyin parol qaytadan so'raladi (rasmsiz)."""
 
-    first = bool((await state.get_data()).get("first"))
 
     await state.set_state(ConnectStates.waiting_for_username)
     await state.update_data(uni=uni, portal_username=None)
 
     key = "enter_username_moodle" if uni == 2 else "enter_username"
 
-    await message.answer(
-        LANGUAGES[lang][key], **({"reply_markup": first_login_keyboard(lang, uni)} if first else {})
-    )
+    await message.answer(LANGUAGES[lang][key])
 
 
 class UserChat:
@@ -1710,18 +1708,34 @@ async def begin_login(message: Message, state: FSMContext, lang: str, uni: int, 
 
     await send_login_intro(
         message, lang, uni=uni,
-        reply_markup=first_menu_keyboard(lang) if first else None,
+        reply_markup=first_menu_keyboard(lang, uni) if first else None,
     )
 
-    await message.answer(
-        LANGUAGES[lang]["enter_username_moodle" if uni == 2 else "enter_username"],
-        **({"reply_markup": first_login_keyboard(lang, uni)} if first else {})
-    )
+    await message.answer(LANGUAGES[lang]["enter_username_moodle" if uni == 2 else "enter_username"])
+
+
+@dp.message(F.text.in_(FIRST_UNI_LABELS))
+async def first_platform_handler(message: Message, state: FSMContext):
+    """Pastki menyu: «🇷🇺 Rus platformasi» / «🇺🇿 O'zbek platformasi» — shu saytga ulanish boshlanadi."""
+
+    user_id = message.from_user.id
+    user = await database.get_user(user_id)
+
+    if user and await may_connect(user) and not await database.has_any_account(user_id):
+        lang = user["language"] if user["language"] in LANGUAGES else "uz"
+        await start_first_login(user_id, lang, uni=FIRST_UNI_LABELS[message.text], restart=True)
+        return
+
+    # Eski klaviatura (allaqachon ulangan yoki ruxsati yo'q): odatdagi javob
+    lang = await get_approved_lang(message)
+
+    if lang:
+        await send_greeting(message, lang)
 
 
 @dp.callback_query(F.data.startswith("first:"))
 async def first_login_callback(callback: CallbackQuery, state: FSMContext):
-    """Yangi foydalanuvchining email so'rovi ostidagi tugmalar: boshqa sayt / admin bilan aloqa / til."""
+    """Eski xabarlardagi inline tugmalar (endi bular pastki menyuda): boshqa sayt / admin bilan aloqa / til."""
 
     await safe_answer(callback)
 

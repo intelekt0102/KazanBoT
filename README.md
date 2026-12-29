@@ -171,7 +171,7 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
 ## Yangi foydalanuvchi tartibi (admin tasdig'isiz)
 
 1. /start → salom, rasm va «📧 Emailingizni kiriting:». Boshida shartlar ko'rsatilmaydi.
-   So'rov ostida: boshqa platforma tugmasi. Pastki menyuda: «🌐 Tilni o'zgartirish» va «💬 Admin bilan aloqa». Boshlang'ich til — o'zbekcha.
+   Asosiy — o'zbek platformasi. Pastki menyuda: «🇷🇺 Rus platformasiga kirish» (faqat rus platformasida o'qiydiganlar uchun), «🌐 Tilni o'zgartirish», «💬 Admin bilan aloqa». Inline tugma yo'q. Boshlang'ich til — o'zbekcha.
 2. Email yuborilganda `terms_accepted_at` belgilanadi (bot ishlashi uchun), keyin parol so'raladi.
    Shartlar obuna xabarlarida (muddat tugashidan 1 kun oldin va tugaganda): «Obunani uzaytirsangiz, foydalanish shartlari (ommaviy oferta)ni qabul qilgan bo'lasiz».
 3. Sayt qabul qilsa — `database.mark_connected`: bepul hafta shu paytdan boshlanadi, menyu va haftalik jadval darhol chiqadi.

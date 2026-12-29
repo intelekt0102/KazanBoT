@@ -165,8 +165,8 @@ EXTRA_TEXTS = {
             "👋 Assalomu alaykum, Qozon Islom universitetining dars jadvali haqida ma’lumot beruvchi botiga xush kelibsiz."
         ),
         "terms_renew_link": "foydalanish shartlarini",
-        "first_uni1": "🇺🇿 O‘zbek platformasi (uz.do-kazankiu.ru)",
-        "first_uni2": "🇷🇺 Rus platformasi (do-kazankiu.ru)",
+        "first_uni1": "🇺🇿 O‘zbek platformasiga kirish",
+        "first_uni2": "🇷🇺 Rus platformasiga kirish",
         "offer_uni2": (
             "🇷🇺 <b>Rus platformasida (do-kazankiu.ru) ham darslaringiz bormi?</b>\n\n"
             "Ulansangiz, ikkala platformadagi darslar bitta jadvalda ko‘rinadi va ular haqida ham eslatma keladi."
@@ -447,8 +447,8 @@ EXTRA_TEXTS = {
             "👋 Ассаляму алейкум! Добро пожаловать в бот с информацией о расписании занятий Казанского исламского университета."
         ),
         "terms_renew_link": "условия использования (публичную оферту)",
-        "first_uni1": "🇺🇿 Узбекская платформа (uz.do-kazankiu.ru)",
-        "first_uni2": "🇷🇺 Русская платформа (do-kazankiu.ru)",
+        "first_uni1": "🇺🇿 Войти на узбекскую платформу",
+        "first_uni2": "🇷🇺 Войти на русскую платформу",
         "offer_uni2": (
             "🇷🇺 <b>У вас есть занятия и на русской платформе (do-kazankiu.ru)?</b>\n\n"
             "Если подключиться, занятия с обеих платформ будут в одном расписании, и по ним тоже будут напоминания."
