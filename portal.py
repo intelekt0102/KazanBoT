@@ -3,7 +3,9 @@ import os
 import time
 import asyncio
 import logging
+from pathlib import Path
 
+import playwright
 import portal_http
 
 from playwright.sync_api import (
@@ -281,6 +283,49 @@ def get_portal_schedule_sync(username, password, lang="uz", week=0, *, monitorin
         raise
 
 
+def release_browser_cache():
+    """
+    Brauzer yopilgach, uning fayllarini tizim keshidan bo'shatadi (fayllarning o'zi o'chmaydi).
+
+    Chromium ishga tushganda 300 MB dan ortiq fayl xotira keshiga o'qiladi va yopilgandan keyin ham
+    qoladi. Railway buni band xotira deb hisoblab, pul oladi (2026-12: 200 MB o'rniga 600 MB).
+    Hozir ochiq turgan boshqa brauzerga zarari yo'q: tizim ishlatilayotgan sahifalarni bo'shatmaydi.
+    """
+
+    if not hasattr(os, "posix_fadvise"):
+        return   # Windows / macOS
+
+    browsers = os.getenv("PLAYWRIGHT_BROWSERS_PATH") or Path.home() / ".cache" / "ms-playwright"
+
+    for root in (Path(browsers), Path(playwright.__file__).parent / "driver"):
+        for folder, _, names in os.walk(root):
+            for name in names:
+                try:
+                    file = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NONBLOCK)
+                except OSError:
+                    continue
+
+                try:
+                    os.posix_fadvise(file, 0, 0, os.POSIX_FADV_DONTNEED)
+                except OSError:
+                    pass
+                finally:
+                    os.close(file)
+
+
+def _fetch_with_browser(*args, **kwargs):
+    """get_portal_schedule_sync + yopilgandan keyin keshni bo'shatish. Natija va xatolar o'zgarmaydi."""
+
+    try:
+        return get_portal_schedule_sync(*args, **kwargs)
+
+    finally:
+        try:
+            release_browser_cache()
+        except Exception:
+            logger.warning("Brauzer keshini bo'shatib bo'lmadi.", exc_info=True)
+
+
 # ==========================================
 # 5. ASINXRON PORTAL FUNKSIYASI
 # ==========================================
@@ -320,7 +365,7 @@ async def get_portal_schedule(username, password, lang="uz", week=0):
 
     async with _BROWSER_SLOTS:
         html = await asyncio.to_thread(
-            get_portal_schedule_sync,
+            _fetch_with_browser,
             username,
             password,
             lang,
@@ -358,4 +403,4 @@ async def get_monitoring_html(username, password):
         except (portal_http.HttpLoginFailed, OSError):
             logger.info("Monitoring uchun brauzer orqali qayta urinamiz.")
     async with _BROWSER_SLOTS:
-        return await asyncio.to_thread(get_portal_schedule_sync, username, password, monitoring=True)
+        return await asyncio.to_thread(_fetch_with_browser, username, password, monitoring=True)

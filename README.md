@@ -160,3 +160,9 @@ Jadval, hisobga kirish va admin buyruqlari shaxsiy chat uchun mo‘ljallangan.
 Bir yillik obuna kalendar bo‘yicha hisoblanadi. Faol muddat uzaytirilsa, qolgan kunlar saqlanadi.
 Yangi eslatmalar uchun sana, sayt, vaqt va dars identifikatori ishlatiladi. Identifikator bo‘lmasa,
 fan nomi olinadi. Bot avvalgi versiyada yuborilgan eslatma belgilarini ham tekshiradi.
+
+## Xotira va Railway xarajati
+
+Railway band xotira uchun kunu tun haq oladi. Zaxira brauzer (Chromium; HTTP orqali kirib bo'lmaganda, masalan parol xato
+bo'lsa ochiladi) yopilgach, uning fayllari tizim keshida qolib, 200–400 MB ortiqcha xotira bo'lib ko'rinardi. Endi
+`portal.release_browser_cache()` har safar brauzer yopilganda bu keshni bo'shatadi. Brauzerning o'zi va natijalar o'zgarmagan.
