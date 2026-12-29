@@ -273,7 +273,7 @@ LANGUAGES = {
         "enter_password": "🔑 Endi parolingizni kiriting:",
         "credentials_saved": (
             "✅ <b>Tabriklaymiz! Siz shaxsiy profilingizga muvaffaqiyatli ulandingiz!</b>\n\n"
-            "Endi shaxsiy dars jadvalingizni olish imkoniyatiga egasiz."
+            "Endi bot sizga dars jadvali haqidagi kerakli ma’lumotlarni ko‘rsatib turadi."
         ),
         "credentials_error": (
             "❌ Ma’lumotlarni saqlashda xatolik yuz berdi. "
