@@ -225,7 +225,7 @@ EXTRA_TEXTS = {
             "• 1 yil — 119 000 so‘m <i>(eng foydali)</i>\n\n"
             "Uzaytirish uchun to‘lovni <code>{card}</code> kartaga o‘tkazib, chekni "
             "«💬 Admin bilan aloqa» orqali yuboring.\n\n"
-            "📄 <i>Obunani uzaytirishdan oldin {terms} (ommaviy ofertani) o‘qib chiqish tavsiya etiladi. Obuna uzaytirilganda ommaviy ofertaga rozilik berilgan bo‘ladi</i>"
+            "📄 <i>Obunani uzaytirishdan oldin {terms} (ommaviy ofertani) o‘qib chiqish tavsiya etiladi. Obuna uzaytirilganda ommaviy ofertaga rozilik berilgan bo‘ladi!</i>"
         ),
         "expired": (
             "🙏 Botdan foydalanganingiz uchun rahmat!\n\n"
@@ -241,7 +241,7 @@ EXTRA_TEXTS = {
             "1️⃣ Narxni <code>{card}</code> kartaga o‘tkazing\n"
             "2️⃣ Chekni «💬 Admin bilan aloqa» orqali yuboring\n"
             "3️⃣ Admin muddatingizni uzaytiradi va bot yana ishlay boshlaydi\n\n"
-            "📄 <i>Obunani uzaytirishdan oldin {terms} (ommaviy ofertani) o‘qib chiqish tavsiya etiladi. Obuna uzaytirilganda ommaviy ofertaga rozilik berilgan bo‘ladi</i>\n\n"
+            "📄 <i>Obunani uzaytirishdan oldin {terms} (ommaviy ofertani) o‘qib chiqish tavsiya etiladi. Obuna uzaytirilganda ommaviy ofertaga rozilik berilgan bo‘ladi!</i>\n\n"
             "Savollaringiz bo‘lsa, bemalol yozing 😊"
         ),
         "renew_btn": "📨 Uzaytirishni so‘rash",
