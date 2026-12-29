@@ -108,9 +108,9 @@ EXTRA_TEXTS = {
             "shaxsiy profilingizga ulanishingiz zarur!"
         ),
         "enter_username_moodle": "📧 Loginingizni kiriting:",
-        "moodle_checking": "⏳ do-kazankiu.ru saytiga ulanmoqda, guruhingiz va kalendaringiz qidirilmoqda...",
+        "moodle_checking": "⏳ Rus platformasidagi (do-kazankiu.ru) shaxsiy profilingizga ulanmoqda. Iltimos, kuting...",
         "moodle_connected": (
-            "✅ <b>do-kazankiu.ru saytiga muvaffaqiyatli ulandingiz!</b>\n\n"
+            "✅ <b>Tabriklaymiz! Siz shaxsiy profilingizga muvaffaqiyatli ulandingiz!</b>\n\n"
             "👥 Guruh: <b>{group}</b>\n"
             "📅 Shu haftada topilgan darslar: <b>{count}</b>\n\n"
             "Endi bu saytdagi darslaringiz ham jadvalda ko‘rinadi va eslatmalar keladi."
