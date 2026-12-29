@@ -38,7 +38,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 📅 Bugungi darslar, ⏭ ertangi darslar, 📚 haftalik jadval (`/today`, `/tomorrow`, `/week`)
 - ⏰ Dars boshlanishidan 5/10/15/30 daqiqa oldin avtomatik eslatma (saytdagi jadval tugmasi bilan)
 - 🌅 Ixtiyoriy ertalabki jadval (07:00, Toshkent vaqti)
-- 🔄 Jadval o'zgarishi haqida xabar (`changes.py`): bugungi yoki ertangi kunda dars olib tashlansa, qo'shilsa, vaqti o'zgarsa yoki kun dam olish/imtihon deb belgilansa. Faqat hali boshlanmagan darslar solishtiriladi. Birinchi marta, sayt ulanganda/uzilganda, til almashganda yoki biror saytning saqlangan jadvali 24 soatdan eski bo'lsa xabar yuborilmaydi (yangi holat faqat eslab qolinadi). Eslatmalardan biri yoqilgan talabalarga boradi. 1-sayt eslatmalar tizimida kamida har 6 soatda, 2-sayt har soatda yangilanadi (talaba tugmani bosganda ham).
+- 🔄 Jadval o'zgarishi haqida xabar (`changes.py`): bugundan shu haftaning yakshanbasigacha bo'lgan istalgan kunda dars olib tashlansa, qo'shilsa, vaqti o'zgarsa yoki kun dam olish/imtihon deb belgilansa. Faqat hali boshlanmagan darslar solishtiriladi. Birinchi marta, sayt ulanganda/uzilganda, til almashganda yoki biror saytning saqlangan jadvali 24 soatdan eski bo'lsa xabar yuborilmaydi (yangi holat faqat eslab qolinadi). Eslatmalardan biri yoqilgan talabalarga boradi. 1-sayt eslatmalar tizimida kamida har 6 soatda, 2-sayt har soatda yangilanadi (talaba tugmani bosganda ham).
 - 📊 Amaliy darslar monitoringi (`/monitor`) birinchi saytning joriy semestrdagi davomat foizi va
   majburiy darslar me’yorini ko‘rsatadi. Bu ikki ko‘rsatkich alohida hisoblanadi.
   Bot jurnalga belgi qo‘ymaydi. Hisobotda qolgan barcha darslarni topshirish kerak bo‘lgan fanlar,

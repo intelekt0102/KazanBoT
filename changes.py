@@ -1,7 +1,7 @@
 """
 JADVAL O'ZGARISHI HAQIDA XABAR
 
-Bot har bir talaba uchun bugungi va ertangi kunning darslarini eslab qoladi (schedule_snapshots).
+Bot har bir talaba uchun bugundan yakshanbagacha bo'lgan kunlarning darslarini eslab qoladi (schedule_snapshots).
 Saytdan yangi jadval olinganda u eslab qolingani bilan solishtiriladi:
   ❌ olib tashlangan dars, 🆕 qo'shilgan dars, 🕒 vaqti o'zgargan dars, ⭐ kun dam olish/imtihon deb belgilangan.
 Faqat hali boshlanmagan darslar solishtiriladi (o'tgan darslar e'tiborga olinmaydi).
@@ -21,6 +21,7 @@ from html import escape
 
 import database
 from schedule import (
+    DAY_DISPLAY,
     day_index,
     format_lesson,
     lesson_start,
@@ -31,6 +32,7 @@ from texts_extra import EXTRA_TEXTS
 
 logger = logging.getLogger(__name__)
 
+MAX_MESSAGE = 3500   # bitta xabarga jamlanadigan matn (Telegram chegarasi 4096)
 MAX_SITE_AGE_MINUTES = 24 * 60   # saqlangan jadval shundan eski bo'lsa — solishtirilmaydi
 
 # Shu jarayonda oxirgi marta ko'rilgan holat: bazaga har 30 soniyada so'rov yubormaslik uchun
@@ -145,7 +147,7 @@ def format_changes(changes, lang, when, day_title):
     )
     show_uni = len({item["source"] for item in lessons}) > 1 or any(item.get("uni") for item in lessons)
 
-    head = texts["change_today" if when == "today" else "change_tomorrow"]
+    head = texts[f"change_{when}"]
     parts = [f"{head} ({escape(day_title)})" if day_title else head]
 
     if changes["holiday"] is not None:
@@ -172,8 +174,6 @@ def format_changes(changes, lang, when, day_title):
             lines.append(f"{label} · {old_time}\n" + _lesson_text(after, lang, show_uni))
 
         parts.append(texts["change_moved"] + "\n\n" + "\n\n".join(lines))
-
-    parts.append(texts["change_footer"])
 
     return "\n\n".join(parts)
 
@@ -232,15 +232,16 @@ async def check_changes(telegram_id, lang, cached, now, on_site1, on_site2, send
     schedule = cached["data"]
     cache_lang = cached.get("lang") or lang
     sources = sources_text(on_site1, on_site2)
-    sent = 0
+    today = now.date()
+    found = []   # o'zgargan kunlar: (date, key, matn, darslar, snapshot, fingerprint)
 
-    for when, offset in (("today", 0), ("tomorrow", 1)):
-        date = now.date() + timedelta(days=offset)
+    async def remember(date, snapshot, fingerprint):
+        await database.save_schedule_snapshot(telegram_id, date, cache_lang, sources, snapshot)
+        _seen[(telegram_id, date)] = fingerprint
 
-        # Jadval faqat shu haftaniki: yakshanba kuni «ertaga» — keyingi hafta, solishtirilmaydi
-        if date.isocalendar()[:2] != now.date().isocalendar()[:2]:
-            continue
-
+    # Bugundan shu haftaning yakshanbasigacha (keyingi hafta saqlangan jadvalda yo'q)
+    for offset in range(7 - today.weekday()):
+        date = today + timedelta(days=offset)
         day = _find_day(schedule, date)
         snapshot = day_snapshot(day)
         fingerprint = _fingerprint(cache_lang, sources, snapshot)
@@ -249,36 +250,58 @@ async def check_changes(telegram_id, lang, cached, now, on_site1, on_site2, send
             continue
 
         old = await database.get_schedule_snapshot(telegram_id, date)
+        changes = None
 
         if old and old["lang"] == cache_lang and old["sources"] == sources:
             changes = diff_day(old["data"], snapshot, date, now)
 
-            if changes:
-                key = _changes_key(date, changes)
+        # Kalitda bugungi sana ham bor: dars olinib, boshqa kuni yana qo'shilsa, bu yangi xabar.
+        # Bir kun ichida aynan bir xil o'zgarish takrorlanmaydi.
+        key = f"{today.isoformat()}|{_changes_key(date, changes)}" if changes else None
 
-                if await database.claim_notification(telegram_id, "change", key):
-                    lessons = changes["removed"] + changes["added"] + [b for _, b in changes["moved"]]
-                    title = (day or {}).get("day") or ""
-                    date_text = f"{title}: {date:%d.%m.%Y}" if title else f"{date:%d.%m.%Y}"
+        if not changes or not await database.claim_notification(telegram_id, "change", key):
+            await remember(date, snapshot, fingerprint)
+            continue
 
-                    try:
-                        await send(format_changes(changes, lang, when, date_text), lessons)
+        lessons = changes["removed"] + changes["added"] + [after for _, after in changes["moved"]]
+        title = (day or {}).get("day") or DAY_DISPLAY["ru" if lang == "ru" else "uz"][date.weekday()]
+        when = {0: "today", 1: "tomorrow"}.get(offset, "later")
+        text = format_changes(changes, lang, when, f"{title}: {date:%d.%m.%Y}")
+        found.append((date, key, text, lessons, snapshot, fingerprint))
 
-                    except Exception:
-                        await database.release_notification(telegram_id, "change", key)
-                        raise
+        logger.info(
+            "Jadval o'zgardi (ID: %s, %s): -%s +%s ~%s",
+            telegram_id, date, len(changes["removed"]), len(changes["added"]), len(changes["moved"]),
+        )
 
-                    sent += 1
-                    logger.info(
-                        "Jadval o'zgardi (ID: %s, %s): -%s +%s ~%s",
-                        telegram_id, date, len(changes["removed"]),
-                        len(changes["added"]), len(changes["moved"]),
-                    )
+    # Bir necha kun birdan o'zgarsa — bitta xabar (juda uzun bo'lsa bo'linadi)
+    groups = []
 
-        await database.save_schedule_snapshot(telegram_id, date, cache_lang, sources, snapshot)
-        _seen[(telegram_id, date)] = fingerprint
+    for item in found:
+        if groups and sum(len(other[2]) + 2 for other in groups[-1]) + len(item[2]) <= MAX_MESSAGE:
+            groups[-1].append(item)
+        else:
+            groups.append([item])
 
-    return sent
+    footer = "\n\n" + _texts(lang)["change_footer"]
+
+    for index, group in enumerate(groups):
+        try:
+            await send(
+                "\n\n".join(item[2] for item in group) + footer,
+                [lesson for item in group for lesson in item[3]],
+            )
+
+        except Exception:
+            # Yuborilmaganlar keyingi tekshiruvda qayta yuborilsin
+            for item in (item for rest in groups[index:] for item in rest):
+                await database.release_notification(telegram_id, "change", item[1])
+            raise
+
+        for date, _, _, _, snapshot, fingerprint in group:
+            await remember(date, snapshot, fingerprint)
+
+    return len(groups)
 
 
 def forget_old(today):
