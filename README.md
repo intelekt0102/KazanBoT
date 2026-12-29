@@ -175,6 +175,7 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
    So'rov ostida: boshqa platforma tugmasi. Pastki menyuda: «🌐 Tilni o'zgartirish» va «💬 Admin bilan aloqa». Boshlang'ich til — o'zbekcha.
 2. Email yuborilganda shartlar qabul qilingan hisoblanadi (`terms_accepted_at`), keyin parol so'raladi.
 3. Sayt qabul qilsa — `database.mark_connected`: bepul hafta shu paytdan boshlanadi, menyu va haftalik jadval darhol chiqadi.
+   Oxirida ikkinchi platformaga ham ulanish taklifi (`offer_other_platform`): «🔐 ... ulanish» yoki «Kerak emas».
 
 - Bepul hafta har bir foydalanuvchiga bir marta (`users.connected_at` — birinchi ulanish vaqti, chiqib ketsa ham o'chmaydi).
   Oldin 1 hafta berilgan, lekin hech qachon ulanmagan foydalanuvchiga ham ulangan kundan boshlanadi.

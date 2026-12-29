@@ -169,6 +169,18 @@ EXTRA_TEXTS = {
         "terms_line_link": "foydalanish shartlariga",
         "first_uni1": "🇺🇿 O‘zbek platformasi (uz.do-kazankiu.ru)",
         "first_uni2": "🇷🇺 Rus platformasi (do-kazankiu.ru)",
+        "offer_uni2": (
+            "🇷🇺 <b>Rus platformasida (do-kazankiu.ru) ham darslaringiz bormi?</b>\n\n"
+            "Ulansangiz, ikkala platformadagi darslar bitta jadvalda ko‘rinadi va ular haqida ham eslatma keladi."
+        ),
+        "offer_uni2_btn": "🔐 Rus platformasiga ulanish",
+        "offer_uni1": (
+            "🇺🇿 <b>O‘zbek platformasida (uz.do-kazankiu.ru) ham darslaringiz bormi?</b>\n\n"
+            "Ulansangiz, ikkala platformadagi darslar bitta jadvalda ko‘rinadi va ular haqida ham eslatma keladi."
+        ),
+        "offer_uni1_btn": "🔐 O‘zbek platformasiga ulanish",
+        "offer_skip": "Kerak emas",
+        "offer_later": "Yaxshi. Keyinroq kerak bo‘lsa, «🔐 Tizimga kirish/chiqish» tugmasi orqali ulanasiz.",
         "login_limit": "⚠️ Login yoki parol bir necha marta noto‘g‘ri kiritildi. Yarim soatdan keyin /start ni bosib, qayta urinib ko‘ring.",
         "trial_started": (
             "🎁 <b>1 haftalik bepul foydalanish boshlandi!</b>\n"
@@ -438,6 +450,18 @@ EXTRA_TEXTS = {
         "terms_line_link": "условиями использования",
         "first_uni1": "🇺🇿 Узбекская платформа (uz.do-kazankiu.ru)",
         "first_uni2": "🇷🇺 Русская платформа (do-kazankiu.ru)",
+        "offer_uni2": (
+            "🇷🇺 <b>У вас есть занятия и на русской платформе (do-kazankiu.ru)?</b>\n\n"
+            "Если подключиться, занятия с обеих платформ будут в одном расписании, и по ним тоже будут напоминания."
+        ),
+        "offer_uni2_btn": "🔐 Подключить русскую платформу",
+        "offer_uni1": (
+            "🇺🇿 <b>У вас есть занятия и на узбекской платформе (uz.do-kazankiu.ru)?</b>\n\n"
+            "Если подключиться, занятия с обеих платформ будут в одном расписании, и по ним тоже будут напоминания."
+        ),
+        "offer_uni1_btn": "🔐 Подключить узбекскую платформу",
+        "offer_skip": "Не нужно",
+        "offer_later": "Хорошо. Если понадобится, подключитесь позже кнопкой «🔐 Вход/выход».",
         "login_limit": "⚠️ Логин или пароль несколько раз введены неверно. Попробуйте снова через полчаса: нажмите /start.",
         "trial_started": (
             "🎁 <b>Началась бесплатная неделя!</b>\n"

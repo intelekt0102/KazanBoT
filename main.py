@@ -1631,6 +1631,25 @@ async def finish_connect(message: Message, user_id, lang, first, trial_until):
 
     if first:
         await send_schedule_to_user(message, user_id, lang)
+        await offer_other_platform(message, user_id, lang)
+
+
+async def offer_other_platform(message: Message, user_id, lang):
+    """Birinchi ulanishdan keyin: ikkinchi platformaga ham ulanishni taklif qiladi (ulanmagan bo'lsa)."""
+
+    texts = LANGUAGES[lang]
+
+    if not await database.has_moodle_account(user_id):
+        text, button, action = texts["offer_uni2"], texts["offer_uni2_btn"], "acct:in2"
+    elif not await database.has_kiu_account(user_id):
+        text, button, action = texts["offer_uni1"], texts["offer_uni1_btn"], "acct:in"
+    else:
+        return
+
+    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=button, callback_data=action)],
+        [InlineKeyboardButton(text=texts["offer_skip"], callback_data="acct:skip")],
+    ]))
 
 
 async def ask_login_again(message: Message, state: FSMContext, lang: str, uni: int):
@@ -2918,6 +2937,10 @@ async def account_callback(callback: CallbackQuery, state: FSMContext = None):
 
         elif action == "outno":
             await show_view()
+
+        elif action == "skip":
+            # «Kerak emas»: taklif tugmalari olib tashlanadi (keyin «🔐 Tizimga kirish/chiqish» orqali ulansa bo'ladi)
+            await edit_or_send(callback, LANGUAGES[lang]["offer_later"])
 
     except Exception:
         logger.exception("Tizimdan chiqish tugmasida xatolik. Foydalanuvchi: %s, amal: %s", user_id, action)
