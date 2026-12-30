@@ -102,6 +102,7 @@ logger = logging.getLogger(__name__)
 
 bot = Bot(
     token=BOT_TOKEN,
+    # Havola ko'rinishi (Telegraph va boshqa sahifalar kartochkasi) xabarlar ostida chiqmaydi
     default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True)
 )
 
@@ -4031,6 +4032,13 @@ async def main():
     reminder_task = asyncio.create_task(reminder_loop(bot))
     access_task = asyncio.create_task(access_loop())
     journal_task = asyncio.create_task(monitoring.journal_loop(bot))
+    tasks = [reminder_task, access_task, journal_task]
+
+    # Mobil dastur serveri: faqat Railway Variables'da MOBILE_API=1 bo'lsa. Undagi xato botga ta'sir qilmaydi.
+    if os.getenv("MOBILE_API") == "1":
+        import mobile_api
+
+        tasks.append(asyncio.create_task(mobile_api.run()))
 
     try:
         logger.info("Telegram bot polling boshlandi.")
@@ -4038,11 +4046,10 @@ async def main():
         await dp.start_polling(bot)
 
     finally:
-        reminder_task.cancel()
-        access_task.cancel()
+        for task in tasks:
+            task.cancel()
 
-        journal_task.cancel()
-        await asyncio.gather(reminder_task, access_task, journal_task, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
         await database.close_db()
         await bot.session.close()

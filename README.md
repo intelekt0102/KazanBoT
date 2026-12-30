@@ -189,3 +189,10 @@ keyinga qoladi. Sayt bir marta javob bersa, hammasi odatdagidek davom etadi. Par
 - `users.offer_accepted_at` — ofertaga rozilik: admin pullik muddat (1 oy va undan ko'p) berganda yoziladi, kartochkada ko'rinadi. `terms_accepted_at` endi «foydalanishni boshladi» belgisi.
 - Login/parol kutilayotganda buyruqlar (/support, /admin va h.k.) parol deb olinmaydi: bu holat handlerlari barcha buyruqlardan keyin ro'yxatga olingan, noma'lum «/...» ham saytga yuborilmaydi.
 - «📣 Hammaga xabar» da «🔌 Ulanmaganlarga» tanlovi: /start bosib, saytga ulanmaganlar.
+
+## Mobil dastur serveri (`mobile_api.py`)
+
+Railway → bot xizmati → Variables: `MOBILE_API=1`; Settings → Networking → Generate Domain. `MOBILE_API` bo'lmasa, server umuman ishga
+tushmaydi. O'z jadvallari bor (`app_*`), bot foydalanuvchilariga yozmaydi; undagi xato botni to'xtatmaydi.
+Dastur ochilganda sayt qayta tekshiriladi; Premium'dagilarning jadvali kunduzi har soatda fonda ham tekshiriladi.
+Botda pullik muddati bor talaba (bir xil login) dasturda ham Premium bo'ladi. Dasturning kodi alohida repository'da.
