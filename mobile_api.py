@@ -47,6 +47,8 @@ BACKGROUND_MINUTES = 60       # dastur yopiq bo'lganda tekshirish oralig'i (kund
 BACKGROUND_HOURS = range(7, 23)
 ACTIVE_DAYS = 14              # shuncha kun ochilmagan dastur uchun fonda tekshirilmaydi
 RESULTS_MINUTES = 30
+REDISCOVER = timedelta(hours=24)  # rus platformasi: guruh va kalendar kuniga bir marta qayta topiladi
+DISCOVER_SECONDS = 30         # sayt shundan sekin bo'lsa, ma'lum kalendar bilan davom etiladi
 LOGIN_FAILS = 5
 LOGIN_FAILS_IP = 300          # universitet Wi-Fi'si va mobil operatorda yuzlab talaba bitta manzildan chiqadi
 LOGIN_WINDOW_MINUTES = 30
@@ -317,21 +319,38 @@ async def fetch_uz(username, password, lang, extra):
     return days, extra if name is None else {**extra, "name": name}
 
 
+def _group_info(info, now):
+    return {
+        "calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
+        "name": (info.get("full_name") or "")[:100], "link": info.get("schedule_url"), "found_at": now.isoformat(),
+    }
+
+
 async def fetch_ru(username, password, lang, extra):
     now = _now()
     monday = _monday(now.date())
+
+    # Kuniga bir marta guruh saytdan qayta topiladi: talaba boshqa guruhga o'tsa yoki guruhga yangi kalendar
+    # ochilsa, eskisi ochiq qolgan bo'lsa ham jadval yangisidan olinadi
+    if extra.get("calendar_ids") and now - datetime.fromisoformat(extra.get("found_at") or "2000-01-01T00:00:00+05:00") > REDISCOVER:
+        try:
+            extra = _group_info(await asyncio.wait_for(moodle_portal.discover(username, password), DISCOVER_SECONDS), now)
+        except (moodle_portal.MoodleError, OSError) as error:   # HTTP xatosi va kutish vaqti ham OSError
+            # Kalendar ochiq: sayt ishlamasa yoki parol almashgan bo'lsa ham dars jadvali o'qilaveradi
+            logger.info("Dastur: guruh qayta tekshirilmadi: %s", type(error).__name__)
+            wait = REDISCOVER if isinstance(error, moodle_portal.MoodleAuthenticationError) else timedelta(hours=1)
+            extra = {**extra, "found_at": (now - REDISCOVER + wait).isoformat()}
 
     try:
         if extra.get("calendar_ids"):
             try:
                 events = await moodle_portal.fetch_events(extra["calendar_ids"], now)
-            except moodle_portal.MoodleError:
-                extra = {}   # guruh kalendari almashgan bo'lishi mumkin: saytdan qayta topiladi
+            except moodle_portal.MoodleCalendarNotFound:
+                extra = {}   # guruh kalendari almashgan: saytdan qayta topiladi
 
         if not extra.get("calendar_ids"):
             info, events = await moodle_portal.connect(username, password, now)
-            extra = {"calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
-                     "name": (info.get("full_name") or "")[:100]}
+            extra = _group_info(info, now)
     except moodle_portal.MoodleAuthenticationError as error:
         raise WrongPassword from error
 
@@ -405,6 +424,12 @@ def find_changes(old, new, now):
             "removed": [brief(item) for item in diff["removed"]],
             "added": [brief(item) for item in diff["added"]],
             "moved": [{**brief(after), "from": before["time"]} for before, after in diff["moved"]],
+            # Shu vaqtdagi dars o'rniga boshqasi yoki shu darsga boshqa ustoz
+            "changed": [
+                {**brief(after), "from": before["title"]} if before["title"] != after["title"] else
+                {**brief(after), "from": before["teacher"], "teacher": after["teacher"]}
+                for before, after in diff["changed"]
+            ],
             "holiday": diff["holiday"],
         }))
 
@@ -510,6 +535,9 @@ def build_results(pages, today):
 
     def attempt(name, parser):
         try:
+            if pages.get(name) and BeautifulSoup(pages[name], "html.parser").select_one("#reg-form, input[type=password]"):
+                raise ValueError("kirish sahifasi")   # sessiya uzilgan: «natija yo'q» deb ko'rsatilmasin
+
             return parser(pages[name]) if pages.get(name) else None
         except Exception as error:
             logger.warning("Dastur: %s sahifasi o'qilmadi: %s", name, type(error).__name__)
@@ -892,7 +920,7 @@ async def save_login(user_id, site, username, password, lang, days, extra):
                     encrypted_password = EXCLUDED.encrypted_password, extra = EXCLUDED.extra, days = EXCLUDED.days,
                     fetched_at = NOW(), checked_at = NOW(), auth_error = FALSE
             """, user_id, site, login_hash, encrypt_text(username), encrypt_text(password),
-                json.dumps(extra), json.dumps(days, ensure_ascii=False))
+                json.dumps({**extra, "lang": lang}), json.dumps(days, ensure_ascii=False))
 
             # Pullik muddat hisob bilan yuradi: har bir sayt bo'yicha faqat HOZIR ulangan login pullik hisoblanadi
             premium = await conn.fetchval(
@@ -1001,7 +1029,10 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
             return
 
         old, monday = _json(row["days"]), _monday(_now().date()).isoformat()
-        found = find_changes(old, days, _now())
+        # Til almashganda fan va ustoz nomlari boshqa tilda keladi: bu jadval o'zgargani emas
+        same_lang = site == "ru" or _json(row["extra"]).get("lang", row["lang"]) == row["lang"]
+        extra = {**extra, "lang": row["lang"]}
+        found = find_changes(old, days, _now()) if same_lang else []
         # Keyingi hafta bu safar o'qilmagan bo'lsa, oldingi ko'rinishi saqlanadi
         days = {**{key: value for key, value in old.items() if key >= monday}, **days}
 
@@ -1031,6 +1062,15 @@ def _plan(days):
 
     return {key: [(lesson.get("time"), lesson.get("title")) for lesson in day["lessons"]]
             for key, day in days.items() if key >= today and day["lessons"]}
+
+
+def _site_link(site, extra, lang):
+    """Darsga kirish sahifasi. Sayt manzili o'zgarsa, ilovani yangilamasdan shu yerdan almashadi."""
+
+    if site == "uz":
+        return f"{portal_http.BASE_URL}/{portal_http._lang(lang)}/profile/my-online-lessons"
+
+    return extra.get("link") or f"{moodle_portal.BASE_URL}/my/"
 
 
 async def build_state(user_id):
@@ -1079,6 +1119,7 @@ async def build_state(user_id):
                 and account["checked_at"] > account["fetched_at"] else None
             ),
             "group": _json(account["extra"]).get("group", ""),
+            "link": _site_link(account["site"], _json(account["extra"]), user["lang"]),
         } for account in accounts],
         "days": [days[key] for key in sorted(days)],
         "changes": [

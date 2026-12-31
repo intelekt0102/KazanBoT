@@ -33,7 +33,7 @@ class PortalAuthenticationError(Exception):
 # 2. PORTAL SOZLAMALARI
 # ==========================================
 
-BASE_URL = "https://uz.do-kazankiu.ru"
+BASE_URL = portal_http.BASE_URL
 
 
 def get_login_url(lang="uz"):

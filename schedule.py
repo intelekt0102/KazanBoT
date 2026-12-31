@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime, timedelta, time as dtime
 from html import escape
@@ -6,19 +7,19 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 
-BASE_URL = "https://uz.do-kazankiu.ru"
+BASE_URL = os.getenv("PORTAL_BASE_URL", "https://uz.do-kazankiu.ru").rstrip("/")
 TZ = ZoneInfo("Asia/Tashkent")
 
 # Hafta kunlari (0 = dushanba). Nomlarni FAQAT to'liq so'z sifatida solishtiramiz:
 # "shanba" so'zi "dushanba", "seshanba" ichida ham bor, shuning uchun "in" ishlatib bo'lmaydi.
 DAY_NAMES = {
-    0: ("dushanba", "понедельник", "monday"),
-    1: ("seshanba", "вторник", "tuesday"),
-    2: ("chorshanba", "среда", "wednesday"),
-    3: ("payshanba", "четверг", "thursday"),
-    4: ("juma", "пятница", "friday"),
-    5: ("shanba", "суббота", "saturday"),
-    6: ("yakshanba", "воскресенье", "sunday"),
+    0: ("dushanba", "душанба", "понедельник", "monday"),
+    1: ("seshanba", "сешанба", "вторник", "tuesday"),
+    2: ("chorshanba", "чоршанба", "среда", "wednesday"),
+    3: ("payshanba", "пайшанба", "четверг", "thursday"),
+    4: ("juma", "жума", "пятница", "friday"),
+    5: ("shanba", "шанба", "суббота", "saturday"),
+    6: ("yakshanba", "якшанба", "воскресенье", "sunday"),
 }
 
 _DAY_LOOKUP = {
@@ -194,12 +195,12 @@ def split_title_teacher(summary, description=""):
 def day_index(day_name):
     """'Seshanba bugun' -> 1. Topilmasa None."""
 
-    words = str(day_name or "").strip().lower().split()
+    # Sayt kun nomi yoniga (oldiga ham) sana yozishi mumkin: «11.01, Dushanba»
+    for word in re.findall(r"[^\W\d_]+", str(day_name or "").lower()):
+        if word in _DAY_LOOKUP:
+            return _DAY_LOOKUP[word]
 
-    if not words:
-        return None
-
-    return _DAY_LOOKUP.get(words[0].strip(".,:;!()"))
+    return None
 
 
 def parse_time(text):
@@ -285,7 +286,9 @@ def parse_schedule(page_html):
             "sahifa tuzilishi o'zgargan bo'lishi mumkin"
         )
 
-    for day_element in day_elements:
+    unread = False   # darsi bor-u, darslari topilmagan kun
+
+    for position, day_element in enumerate(day_elements):
 
         day_name_element = day_element.select_one(".ws-day-name")
 
@@ -345,8 +348,15 @@ def parse_schedule(page_html):
             else:
                 status = "upcoming"
 
+            # Vaqt belgisi (.ws-time) o'zgarsa ham dars vaqti matndan topiladi
+            time_text = get_text(".ws-time")
+
+            if not time_text:
+                clock = re.search(r"\b\d{1,2}:\d{2}\b", lesson_element.get_text(" ", strip=True))
+                time_text = clock.group(0) if clock else ""
+
             day_data["lessons"].append({
-                "time": get_text(".ws-time"),
+                "time": time_text,
                 "title": get_text(".ws-title"),
                 "course": get_text(".ws-course"),
                 "teacher": get_text(".ws-teacher"),
@@ -354,9 +364,37 @@ def parse_schedule(page_html):
                 "status": status
             })
 
+        if day_data["lessons"] and day_index(day_data["day"]) is None:
+            # Kun nomi tanilmadi (yozilishi o'zgargan): to'liq haftada o'rni bo'yicha aniqlanadi
+            if len(day_elements) != 7:
+                raise ValueError(f"1-sayt jadvalida kun nomi tanilmadi: {day_data['day'][:40]}")
+
+            day_data["day"] = DAY_DISPLAY["uz"][position]
+
+        if not day_data["lessons"] and "ws-day-empty" not in day_element.get("class", []) and re.search(
+            r"\b\d{1,2}:\d{2}\b", day_element.get_text(" ", strip=True)
+        ):
+            unread = True
+
         schedule.append(day_data)
 
+    _check_structure(schedule, unread)
+
     return schedule
+
+
+def _check_structure(schedule, unread):
+    """
+    Sayt belgilarini o'zgartirsa, xato ko'tariladi va saqlangan jadval qoladi: aks holda hamma darslar
+    «olib tashlandi» deb xabar qilinib, eslatmalar to'xtab qolardi.
+    """
+
+    lessons = [lesson for day in schedule for lesson in day["lessons"]]
+
+    if (unread and not lessons) or (lessons and (
+        not any(parse_time(lesson["time"]) for lesson in lessons) or not any(lesson["title"] for lesson in lessons)
+    )):
+        raise ValueError("1-sayt jadvalida darslar o'qilmadi — sahifa tuzilishi o'zgargan bo'lishi mumkin")
 
 
 # ==========================================

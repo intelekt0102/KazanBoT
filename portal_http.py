@@ -72,20 +72,42 @@ def _has_schedule(html):
     return BeautifulSoup(html, "html.parser").select_one(".weekly-schedule") is not None
 
 
+def _login_form(soup):
+    return (
+        soup.select_one("#reg-form")
+        or next((form for form in soup.select("form")
+                 if form.select_one("input[type=password], input[name=code]")), None)
+        or soup.select_one("form")
+    )
+
+
 def _login_payload(login_html, username, password):
     """Formadagi barcha yashirin maydonlarni ham qo'shib yuboramiz (kelajakda token paydo bo'lsa ham ishlaydi)."""
 
     soup = BeautifulSoup(login_html, "html.parser")
-    form = soup.select_one("#reg-form") or soup.select_one("form")
+    form = _login_form(soup)
 
     payload = {"submit": "submit"}
+    login_field, password_field = "email", "code"
 
     if form:
         for field in form.select("input[type=hidden][name]"):
             payload[field["name"]] = field.get("value", "")
 
-    payload["email"] = username
-    payload["code"] = password
+        # Maydon nomlari formaning o'zidan olinadi: sayt ularni o'zgartirsa ham kirish ishlaydi
+        visible = [
+            field for field in form.select("input[name]")
+            if (field.get("type") or "text").lower() in ("text", "email", "tel", "password")
+        ]
+        names = [field["name"] for field in visible]
+
+        if not {"email", "code"} <= set(names) and len(visible) >= 2:
+            secret = next((field for field in visible if field.get("type") == "password"), visible[1])
+            login_field = next(field["name"] for field in visible if field is not secret)
+            password_field = secret["name"]
+
+    payload[login_field] = username
+    payload[password_field] = password
 
     return payload
 
@@ -98,7 +120,7 @@ def _candidate_actions(login_html, lang):
 
     candidates = []
 
-    form = BeautifulSoup(login_html, "html.parser").select_one("#reg-form")
+    form = _login_form(BeautifulSoup(login_html, "html.parser"))
     action = (form.get("action") or "").strip() if form else ""
 
     if action:
