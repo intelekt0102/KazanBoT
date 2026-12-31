@@ -48,14 +48,23 @@ BACKGROUND_HOURS = range(7, 23)
 ACTIVE_DAYS = 14              # shuncha kun ochilmagan dastur uchun fonda tekshirilmaydi
 RESULTS_MINUTES = 30
 LOGIN_FAILS = 5
-LOGIN_FAILS_IP = 30
+LOGIN_FAILS_IP = 300          # universitet Wi-Fi'si va mobil operatorda yuzlab talaba bitta manzildan chiqadi
 LOGIN_WINDOW_MINUTES = 30
 MESSAGE_LIMIT = 2000          # adminga yoziladigan bitta xabar uzunligi (belgi)
 MESSAGES_PER_HOUR = 20
 SITE_TIMEOUT = 75
+SITE_PARALLEL = 10            # kirish va ilovani ochish: saytga bir vaqtda shuncha so'rov, qolgani navbatda
+BACKGROUND_PARALLEL = 2       # soatlik tekshiruv o'z navbatida: ilovani ochganlarga xalaqit bermaydi
+QUEUE_SECONDS = 60            # navbat shundan uzun bo'lsa «birozdan keyin urinib ko'ring»
+OPEN_WAIT = 6                 # ilova ochilganda sayt ko'pi bilan shuncha kutiladi, keyin saqlangan jadval ko'rsatiladi
+BUSY_QUEUE = 20               # navbatda shuncha odam bo'lsa, BUSY_FRESH_SECONDS dan yangi jadval qayta so'ralmaydi
+BUSY_FRESH_SECONDS = 15 * 60
 
 _locks = {}                   # user_id -> Lock: bitta talaba uchun saytga bir vaqtda bitta kirish
-_site_slots = asyncio.Semaphore(5)
+_site_slots = asyncio.Semaphore(SITE_PARALLEL)
+_background_slots = asyncio.Semaphore(BACKGROUND_PARALLEL)
+_queue = [0]                  # hozir sayt navbatida turganlar
+_opening = {}                 # (user_id, sayt) -> ilova ochilganda boshlangan yangilash
 OWNER_ID = int(os.getenv("OWNER_ID") or 0)
 DEFAULT_PRICES = {"1m": 15000, "3m": 39000, "6m": 69000, "1y": 119000}
 notify_bot = None             # main.py qo'yadi: (telegram_id, til, tugash vaqti yoki None) — botda ochildi / tugadi
@@ -336,19 +345,31 @@ async def fetch_ru(username, password, lang, extra):
     return days, extra
 
 
-async def fetch_site(site, username, password, lang, extra=None):
-    async with _site_slots:
-        try:
-            async with asyncio.timeout(SITE_TIMEOUT):
-                if site == "uz":
-                    return await fetch_uz(username, password, lang, dict(extra or {}))
+async def fetch_site(site, username, password, lang, extra=None, background=False):
+    slots = _background_slots if background else _site_slots
+    _queue[0] += 0 if background else 1
 
-                return await fetch_ru(username, password, lang, dict(extra or {}))
-        except (WrongPassword, ApiError):
-            raise
-        except Exception as error:
-            logger.warning("Dastur: %s sayti o'qilmadi: %s", site, type(error).__name__)
-            raise ApiError(503, "site_down") from error
+    try:
+        async with asyncio.timeout(None if background else QUEUE_SECONDS):
+            await slots.acquire()
+    except TimeoutError as error:
+        raise ApiError(503, "site_down") from error
+    finally:
+        _queue[0] -= 0 if background else 1
+
+    try:
+        async with asyncio.timeout(SITE_TIMEOUT):
+            if site == "uz":
+                return await fetch_uz(username, password, lang, dict(extra or {}))
+
+            return await fetch_ru(username, password, lang, dict(extra or {}))
+    except (WrongPassword, ApiError):
+        raise
+    except Exception as error:
+        logger.warning("Dastur: %s sayti o'qilmadi: %s", site, type(error).__name__)
+        raise ApiError(503, "site_down") from error
+    finally:
+        slots.release()
 
 
 # ==========================================
@@ -907,7 +928,39 @@ def _lock(user_id):
     return _locks.setdefault(user_id, asyncio.Lock())
 
 
-async def refresh_account(user_id, site, max_age_seconds, phone=None):
+async def refresh_open(user_id, site, phone):
+    """
+    Ilova ochildi: sayt OPEN_WAIT soniyagacha kutiladi. Ulgurmasa True — yangilash fonda davom etadi, telefon saqlangan
+    jadvalni ko'rsatib turadi va qayta so'raydi. Talaba ko'p bo'lsa ham ilova qotib qolmaydi.
+    """
+
+    key = (user_id, site)
+
+    if key not in _opening:
+        waiting = {"phone": phone}
+        # Hamma birdan ochsa (dars boshlanishida), yaqinda o'qilgan jadval uchun saytga qayta borilmaydi
+        age = FRESH_SECONDS if _queue[0] < BUSY_QUEUE else BUSY_FRESH_SECONDS
+        task = asyncio.create_task(refresh_account(user_id, site, age, waiting))
+        _opening[key] = (task, waiting)
+        task.add_done_callback(lambda _: _opening.pop(key, None))
+    else:
+        task, waiting = _opening[key]
+
+        if waiting["phone"] != phone:
+            waiting["phone"] = None      # ikki telefon kutyapti: natija haqida ikkalasi ham xabar oladi
+
+    done, _ = await asyncio.wait([task], timeout=OPEN_WAIT)
+
+    if not done:
+        return True
+
+    if task.exception():
+        logger.error("Dastur: jadval yangilanmadi. ID: %s", user_id, exc_info=task.exception())
+
+    return False
+
+
+async def refresh_account(user_id, site, max_age_seconds, waiting=None, background=False):
     """Bitta saytni yangilaydi va o'zgarishlarni yozadi. Sayt o'qilmasa, saqlangan jadval joyida qoladi."""
 
     async with _lock((user_id, site)):
@@ -925,7 +978,7 @@ async def refresh_account(user_id, site, max_age_seconds, phone=None):
         try:
             days, extra = await fetch_site(
                 site, decrypt_text(row["encrypted_username"]), decrypt_text(row["encrypted_password"]),
-                row["lang"], _json(row["extra"]),
+                row["lang"], _json(row["extra"]), background,
             )
         except WrongPassword:
             await database.pool.execute(
@@ -960,7 +1013,7 @@ async def refresh_account(user_id, site, max_age_seconds, phone=None):
 
         if updated and (found or _plan(old) != _plan(days)):
             # Telefon xabarni o'zi ko'rsatadi va eslatmalarini yangi vaqtga ko'chiradi (so'ragan telefon javobdan biladi)
-            await push.notify([user_id], urgent=bool(found), skip=phone)
+            await push.notify([user_id], urgent=bool(found), skip=(waiting or {}).get("phone"))
 
 
 def _plan(days):
@@ -1130,9 +1183,13 @@ async def state(request):
 
     if request.query.get("refresh") == "1":
         phone = _digest(request.headers["Authorization"][7:].strip())
-        await asyncio.gather(*(refresh_account(user_id, site, FRESH_SECONDS, phone) for site in SITES))
+        pending = any(await asyncio.gather(*(refresh_open(user_id, site, phone) for site in SITES)))
+    else:
+        pending = False
 
-    return web.json_response(await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip())))
+    result = await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip()))
+
+    return web.json_response({**result, "pending": True} if pending else result)
 
 
 async def push_token(request):
@@ -1313,7 +1370,7 @@ async def errors(request, handler):
 async def background_round():
     """
     Premium talabalarning jadvalini kunduzi har soatda tekshiradi («Jadval o'zgardi» uchun). Bepul foydalanuvchining
-    jadvali dasturni ochganda yangilanadi. Birma-bir: universitet saytiga bir vaqtda ko'p so'rov ketmaydi.
+    jadvali dasturni ochganda yangilanadi. BACKGROUND_PARALLEL tadan: universitet saytiga bir vaqtda ko'p so'rov ketmaydi.
     """
 
     rows = await database.pool.fetch("""
@@ -1326,27 +1383,44 @@ async def background_round():
         ORDER BY a.checked_at NULLS FIRST LIMIT 200
     """, ACTIVE_DAYS, BACKGROUND_MINUTES)
 
-    for row in rows:
-        if row["site"] == "uz" and portal.site_is_down():
-            continue
+    queue = iter(rows)
 
-        try:
-            await refresh_account(row["user_id"], row["site"], BACKGROUND_MINUTES * 60 - 30)
-        except Exception:
-            logger.exception("Dastur: fonda tekshirib bo'lmadi. ID: %s", row["user_id"])
+    async def worker():
+        for row in queue:
+            if row["site"] == "uz" and portal.site_is_down():
+                continue
 
-        await asyncio.sleep(1)
+            try:
+                await refresh_account(row["user_id"], row["site"], BACKGROUND_MINUTES * 60 - 30, background=True)
+            except Exception:
+                logger.exception("Dastur: fonda tekshirib bo'lmadi. ID: %s", row["user_id"])
+
+            await asyncio.sleep(0.5)
+
+    await asyncio.gather(*(worker() for _ in range(BACKGROUND_PARALLEL)))
 
     return len(rows)
+
+
+async def schedules_loop():
+    """Soatlik tekshiruv alohida: talaba ko'p bo'lib cho'zilsa ham, obunalarni moslash (background_loop) kutmaydi."""
+
+    while True:
+        count = 0
+
+        try:
+            if _now().hour in BACKGROUND_HOURS:
+                count = await background_round()
+        except Exception:
+            logger.exception("Dastur: soatlik tekshiruvda xato")
+
+        await asyncio.sleep(5 if count >= 200 else 60)
 
 
 async def background_loop():
     while True:
         try:
             await sync_terms()
-
-            if _now().hour in BACKGROUND_HOURS:
-                await background_round()
 
             await database.pool.execute("DELETE FROM app_changes WHERE created_at < NOW() - INTERVAL '30 days'")
             await database.pool.execute("DELETE FROM app_login_failures WHERE failed_at < NOW() - INTERVAL '1 day'")
@@ -1565,7 +1639,7 @@ async def run():
         port = int(os.getenv("PORT") or 8080)
         await web.TCPSite(runner, "0.0.0.0", port).start()
         logger.info("Mobil dastur serveri ishga tushdi (port %s).", port)
-        await background_loop()
+        await asyncio.gather(background_loop(), schedules_loop())
     except asyncio.CancelledError:
         raise
     except Exception:

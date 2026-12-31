@@ -14,6 +14,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 import changes
 import database
 import reach
+from concurrency import telegram_pace
 from portal import PortalAuthenticationError, get_schedule_url, site_is_down
 from schedule import (
     TZ,
@@ -57,6 +58,13 @@ FAILURE_BACKOFF = timedelta(minutes=10)
 AUTH_BACKOFF = timedelta(hours=6)
 MAX_PARALLEL_USERS = 10
 
+# Sayt bilan ishlash eslatmalardan ALOHIDA, fonda (1000+ talaba): eslatma saytni kutmaydi, saqlangan jadval bilan
+# o'z vaqtida ketadi. Shuning uchun tekshiruv eslatmadan biroz oldin boshlanadi (_lead_minutes).
+CHECK_PARALLEL = 8                 # darsdan oldingi tekshiruvlar
+REFRESH_PARALLEL = 2               # kunlik yangilash (shoshilinch emas)
+MOODLE_PARALLEL = 5
+DIGEST_WAIT = timedelta(minutes=10)   # ertalabki jadval yangilanishni ko'pi bilan shuncha kutadi
+
 # «🟢 DARS BOSHLANDI!» xabari:
 # - do-kazankiu.ru (Google Calendar): kalendardagi aniq boshlanish vaqtida;
 # - uz.do-kazankiu.ru: ham JADVALDAGI VAQTDA (2026-12-25, foydalanuvchi: sayt darsni jadval vaqtida o'zi
@@ -76,8 +84,8 @@ START_FETCH_TIMEOUT = 25           # soniya: sayt shundan sekin bo'lsa — saqla
 
 # 2-sayt (Google Calendar) fonda shuncha daqiqada bir qayta o'qiladi: bekor qilingan / ko'chirilgan darslar
 # eslatma yuborilishidan OLDIN bilinadi. Kalendar ochiq — 1-saytga login qilinmaydi.
-MOODLE_REFRESH_MINUTES = 60
-MOODLE_REFRESH_TIMEOUT = 15        # soniya: kalendar shundan sekin bo'lsa, eslatmalar keshdan (kutmaydi)
+MOODLE_REFRESH_MINUTES = 55
+MOODLE_LOOK_MINUTES = 3            # kalendar yoshi bazadan shuncha daqiqada bir qaraladi
 
 
 _backoff = {}      # telegram_id -> shu vaqtgacha portalga murojaat qilmaymiz
@@ -85,6 +93,11 @@ _done = set()      # shu jarayonda allaqachon yuborilgan xabarlar (bazaga so'rov
 _start_checked = {}  # telegram_id -> 1-saytni oxirgi marta «dars boshlandimi?» deb tekshirgan vaqt
 _moodle_backoff = {}  # telegram_id -> shu vaqtgacha 2-sayt kalendarini qayta o'qishga urinmaymiz
 _moodle_inflight = {}  # telegram_id -> fonda ketayotgan kalendar yangilash vazifasi
+_moodle_looked = {}    # telegram_id -> kalendar yoshi oxirgi marta qaralgan vaqt
+_jobs = {}             # (telegram_id, turi) -> (fondagi vazifa, boshlangan vaqti)
+_check_slots = asyncio.Semaphore(CHECK_PARALLEL)
+_refresh_slots = asyncio.Semaphore(REFRESH_PARALLEL)
+_moodle_slots = asyncio.Semaphore(MOODLE_PARALLEL)
 _open_logged = set()   # (sana, vaqt, fan) — «sayt darsni N daqiqa oldin ochdi» logi har dars uchun bir marta
 _site_open = {}        # (telegram_id, dars kaliti) -> oxirgi tekshiruvda saytda ochiq edimi (True/False)
 _marks_checked = set() # (telegram_id, dars kaliti, daqiqa) — shu belgida tekshirildi
@@ -180,43 +193,26 @@ async def refresh_if_needed(telegram_id, lang, now, max_age_minutes):
 
 async def refresh_moodle_calendar(telegram_id, now):
     """
-    2-sayt kalendari MOODLE_REFRESH_MINUTES dan eski bo'lsa — qayta o'qiydi.
-    Eslatmalar MOODLE_REFRESH_TIMEOUT soniyadan ortiq kutmaydi: undan sekin bo'lsa, yangilash fonda
-    oxirigacha davom etadi (kuniga bir marta login bilan guruh/kalendarni qayta topish uzoqroq bo'lishi
-    mumkin) va natijasi keyingi tekshiruvda ishlatiladi. Xato bo'lsa FAILURE_BACKOFF davomida
-    qayta urinilmaydi, eslatmalar esa saqlangan jadval bo'yicha davom etadi.
+    2-sayt kalendari MOODLE_REFRESH_MINUTES dan eski bo'lsa — fonda qayta o'qiydi, eslatmalar uni kutmaydi.
+    Xato bo'lsa FAILURE_BACKOFF davomida qayta urinilmaydi, eslatmalar esa saqlangan jadval bo'yicha davom etadi.
     """
 
     blocked_until = _moodle_backoff.get(telegram_id)
+    looked = _moodle_looked.get(telegram_id)
 
-    if blocked_until and now < blocked_until:
+    if (blocked_until and now < blocked_until) or telegram_id in _moodle_inflight or (
+        looked and timedelta(0) <= now - looked < timedelta(minutes=MOODLE_LOOK_MINUTES)
+    ):
         return
 
-    task = _moodle_inflight.get(telegram_id)
+    async def refresh():
+        async with _moodle_slots:
+            return await refresh_moodle_if_stale(telegram_id, MOODLE_REFRESH_MINUTES, None)
 
-    if task is None or task.done():
-        task = asyncio.ensure_future(
-            refresh_moodle_if_stale(telegram_id, MOODLE_REFRESH_MINUTES, now)
-        )
-        _moodle_inflight[telegram_id] = task
-        task.add_done_callback(
-            lambda done, tid=telegram_id, at=now: _moodle_refresh_done(tid, done, at)
-        )
-
-    try:
-        await asyncio.wait_for(asyncio.shield(task), MOODLE_REFRESH_TIMEOUT)
-
-    except asyncio.TimeoutError:
-        logger.info(
-            "do-kazankiu.ru kalendari %s soniyada yangilanmadi — fonda davom etadi (ID: %s)",
-            MOODLE_REFRESH_TIMEOUT, telegram_id
-        )
-
-    except asyncio.CancelledError:
-        raise
-
-    except Exception:
-        pass   # xato _moodle_refresh_done da qayd etiladi
+    _moodle_looked[telegram_id] = now
+    task = asyncio.ensure_future(refresh())
+    _moodle_inflight[telegram_id] = task
+    task.add_done_callback(lambda done, tid=telegram_id, at=now: _moodle_refresh_done(tid, done, at))
 
 
 def _moodle_refresh_done(telegram_id, task, started_at):
@@ -243,23 +239,25 @@ def _moodle_refresh_done(telegram_id, task, started_at):
 # ==========================================
 
 async def _send(bot, telegram_id, text, keyboard=None):
-    try:
-        await bot.send_message(
-            telegram_id,
-            text,
-            reply_markup=keyboard,
-            disable_web_page_preview=True
-        )
+    """Sekundiga 25 tagacha (Telegram chegarasi ~30). «Kuting» desa, hamma yuborishlar kutadi va qayta uriniladi."""
 
-    except TelegramRetryAfter as error:
-        await asyncio.sleep(error.retry_after + 1)
+    for attempt in range(4):
+        await telegram_pace.wait()
 
-        await bot.send_message(
-            telegram_id,
-            text,
-            reply_markup=keyboard,
-            disable_web_page_preview=True
-        )
+        try:
+            await bot.send_message(
+                telegram_id,
+                text,
+                reply_markup=keyboard,
+                disable_web_page_preview=True
+            )
+            return
+
+        except TelegramRetryAfter as error:
+            if attempt == 3:
+                raise
+
+            telegram_pace.hold(error.retry_after + 1)
 
 
 def _lesson_keyboard(lesson, lang):
@@ -558,6 +556,17 @@ def _site1_upcoming(schedule, now, within):
     return result
 
 
+def _checks_due(telegram_id, schedule, now, marks):
+    """Hozir saytni tekshirish kerakmi (bekorga fon vazifasi ochmaslik uchun)."""
+
+    return any(
+        item["left"] <= mark
+        and (telegram_id, item["key"], mark) not in _marks_checked
+        and now >= _mark_retries.get((telegram_id, item["key"], mark), now)
+        for item in _site1_upcoming(schedule, now, max(marks)) for mark in marks
+    )
+
+
 async def check_site_before_lessons(telegram_id, lang, cached_schedule, now, marks):
     """
     1-sayt «dars ochilganmi?» — har dars uchun har belgida (boshlanishiga shuncha daqiqa qolganda) bir marta:
@@ -665,7 +674,55 @@ def _log_opened(item, now):
 # BITTA FOYDALANUVCHINI TEKSHIRISH
 # ==========================================
 
-async def process_user(bot, target, now):
+def _lead_minutes(count):
+    """Tekshiruv eslatmadan necha daqiqa oldin boshlanadi: talaba ko'p bo'lsa ertaroq, hammasi ulgursin."""
+
+    return min(1 + count // 200, 6)
+
+
+def _start_job(bot, telegram_id, kind, now, work):
+    """Bitta talabaga bir turdan bitta fon vazifasi. Undagi xato eslatmalarga ta'sir qilmaydi."""
+
+    key = (telegram_id, kind)
+
+    if key in _jobs:
+        return
+
+    async def run():
+        try:
+            async with _check_slots if kind == "check" else _refresh_slots:
+                await work()
+
+        except TelegramForbiddenError as error:
+            await reach.handle_unreachable(bot, telegram_id, error)
+
+        except Exception:
+            logger.exception("Fondagi tekshiruvda xatolik (%s). Telegram ID: %s", kind, telegram_id)
+
+        finally:
+            _jobs.pop(key, None)
+
+    _jobs[key] = (asyncio.ensure_future(run()), now)
+
+
+async def wait_jobs():
+    """Sinovlar uchun: fondagi hamma vazifalar tugashini kutadi."""
+
+    while _jobs or _moodle_inflight:
+        await asyncio.gather(*(job for job, _ in _jobs.values()), *_moodle_inflight.values(), return_exceptions=True)
+        await asyncio.sleep(0)
+
+
+async def _refresh_schedule(bot, telegram_id, lang, now, max_age):
+    try:
+        await refresh_if_needed(telegram_id, lang, now, max_age)
+
+    except PortalAuthenticationError:
+        if await database.claim_notification(telegram_id, "authfail", now.date().isoformat()):
+            await _send(bot, telegram_id, _texts(lang)["auth_failed"])
+
+
+async def process_user(bot, target, now, lead=1):
     telegram_id = target["telegram_id"]
     lang = target["language"] if target["language"] in EXTRA_TEXTS else "uz"
 
@@ -684,8 +741,9 @@ async def process_user(bot, target, now):
         and (telegram_id, digest_key) not in _done
     )
 
-    # 2-sayt kalendari soatiga bir yangilanadi (eslatmalardan oldin: bekor qilingan dars eslatilmasin)
-    await refresh_moodle_calendar(telegram_id, now)
+    # 2-sayt kalendari soatiga bir fonda yangilanadi (bekor qilingan dars eslatilmasin)
+    if _field(target, "on_site2", True):
+        await refresh_moodle_calendar(telegram_id, now)
 
     cached = await load_cached_schedule(telegram_id, lang)
 
@@ -695,17 +753,19 @@ async def process_user(bot, target, now):
 
     current = cached["data"] if cached_ok else None
 
-    # 1-sayt: «dars saytda ochilganmi?» — eslatmadan OLDIN (izoh uchun) va dars vaqtidan 3 daqiqa oldin
+    # 1-sayt: «dars saytda ochilganmi?» — eslatmadan OLDIN (izoh uchun) va dars vaqtidan 3 daqiqa oldin.
+    # Fonda, `lead` daqiqa oldinroq boshlanadi; yangilangan jadval bazaga yoziladi va keyingi aylanishda ishlatiladi
     marks = set()
 
     if wants_reminders:
-        marks.add(target["remind_minutes"])
+        marks.add(target["remind_minutes"] + lead)
 
     if wants_start:
-        marks.add(PRECHECK_MINUTES)
+        marks.add(PRECHECK_MINUTES + lead)
 
-    if cached_ok:
-        current = await check_site_before_lessons(telegram_id, lang, current, now, marks)
+    if cached_ok and marks and _checks_due(telegram_id, current, now, marks):
+        _start_job(bot, telegram_id, "check", now,
+                   lambda: check_site_before_lessons(telegram_id, lang, current, now, marks))
 
     # Oldindan eslatma — talaba tanlagan vaqtda
     if wants_reminders and cached_ok:
@@ -728,16 +788,10 @@ async def process_user(bot, target, now):
     if digest_pending:
         max_age = min(max_age, DIGEST_REFRESH_MINUTES)
 
-    try:
-        schedule = await refresh_if_needed(telegram_id, lang, now, max_age)
+    blocked_until = _backoff.get(telegram_id)
 
-    except PortalAuthenticationError:
-        if await database.claim_notification(
-            telegram_id, "authfail", now.date().isoformat()
-        ):
-            await _send(bot, telegram_id, _texts(lang)["auth_failed"])
-
-        return
+    if (not cached_ok or cached["age_minutes"] > max_age) and not (blocked_until and now < blocked_until):
+        _start_job(bot, telegram_id, "refresh", now, lambda: _refresh_schedule(bot, telegram_id, lang, now, max_age))
 
     # Birinchi sayt parolni qabul qilmadi, ikkinchisining jadvali ishlayapti: kuniga bir marta xabar
     if take_auth_failure(telegram_id):
@@ -746,11 +800,16 @@ async def process_user(bot, target, now):
         ):
             await _send(bot, telegram_id, _texts(lang)["auth_failed_uni1"])
 
+    # Til almashtirilgan-u, sayt ishlamayotgan bo'lsa: vaqt muhimroq, eski tildagi jadval ishlatiladi
+    schedule = cached["data"] if cached and cached["same_week"] else None
+
     if not schedule:
         return
 
-    # 1. Ertalabki jadval
-    if digest_pending:
+    # 1. Ertalabki jadval: yangilanayotgan bo'lsa, biroz kutiladi
+    refreshing = _jobs.get((telegram_id, "refresh"))
+
+    if digest_pending and not (refreshing and now - refreshing[1] < DIGEST_WAIT):
         acquired = await database.claim_notification(telegram_id, "digest", digest_key)
         _done.add((telegram_id, digest_key))
 
@@ -768,8 +827,8 @@ async def process_user(bot, target, now):
                 )
                 _done.discard((telegram_id, digest_key))
 
-    # 2. Qolgan eslatmalar (jadval yangilangan bo'lishi mumkin — qayta hisoblaymiz)
-    if wants_reminders:
+    # 2. Til hali almashtirilmagan jadval bo'yicha eslatma (yuqorida yuborilmagan)
+    if wants_reminders and not cached_ok and not refreshing:
         await send_due_reminders(
             bot, telegram_id, lang, schedule, now, target["remind_minutes"],
             skip_started=wants_start,
@@ -823,11 +882,12 @@ async def tick(bot):
     targets = await database.get_notification_targets()
 
     semaphore = asyncio.Semaphore(MAX_PARALLEL_USERS)
+    lead = _lead_minutes(len(targets))
 
     async def guarded(target):
         async with semaphore:
             try:
-                await process_user(bot, target, now)
+                await process_user(bot, target, now, lead)
 
             except TelegramForbiddenError as error:
                 # Botni bloklagan yoki Telegram akkaunti o'chirilgan: login-parol va jadval darhol

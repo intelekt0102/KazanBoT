@@ -197,6 +197,13 @@ tushmaydi. O'z jadvallari bor (`app_*`), bot foydalanuvchilariga yozmaydi; undag
 Dastur ochilganda sayt qayta tekshiriladi; Premium'dagilarning jadvali kunduzi har soatda fonda ham tekshiriladi.
 Botda pullik muddati bor talaba (bir xil login) dasturda ham Premium bo'ladi. Dasturning kodi alohida repository'da.
 
+### Ko'p talaba (1000+)
+
+- Eslatmalar saytni kutmaydi (`scheduler.py`): saqlangan jadval bilan o'z vaqtida ketadi. Saytni tekshirish fonda, eslatmadan 1–6 daqiqa oldin boshlanadi (`_lead_minutes`), bir vaqtda 8 tadan; kunlik yangilash 2 tadan.
+- Telegram'ga sekundiga 25 tagacha xabar (`concurrency.telegram_pace`); «kuting» javobida qayta uriniladi. «Hammaga xabar» ham shu navbatda.
+- Ilova (`mobile_api.py`): saytga bir vaqtda 10 ta, soatlik tekshiruv alohida 2 ta. Ilova ochilganda sayt 6 soniyadan ortiq kutilmaydi: saqlangan jadval ko'rinadi, yangisi tayyor bo'lgach almashadi.
+- Rus platformasi: bir guruhning kalendari 2 daqiqada bir marta o'qiladi, guruhdoshlarga ham shu yetadi.
+
 ### Push (`push.py`)
 
 Variables: `FIREBASE_KEY` — Firebase → Project settings → Service accounts → «Generate new private key» faylining TO'LIQ matni. Maxfiy: GitHub'ga yuklanmaydi.

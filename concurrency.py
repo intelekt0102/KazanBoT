@@ -61,3 +61,46 @@ class UserQueue:
 
             if state["users"] == 0:
                 self._state.pop(key, None)
+
+
+# ==========================================
+# KO'P TALABA (1000+) UCHUN CHEGARALAR
+# ==========================================
+
+THREADS = 40              # saytga so'rovlar oqimlarda ketadi; standart son (yadro + 4) navbat hosil qiladi
+MESSAGES_PER_SECOND = 25  # Telegram bot uchun chegara ~30/s
+
+
+def use_threads():
+    """main() boshida: sayt so'rovlari bir-birini kutmasin."""
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(THREADS, thread_name_prefix="sayt"))
+
+
+class Pace:
+    """Sekundiga ko'pi bilan `rate` ta: har chaqiruv o'z navbatigacha kutadi."""
+
+    def __init__(self, rate):
+        self._gap = 1 / rate
+        self._next = 0.0
+
+    async def wait(self):
+        now = asyncio.get_running_loop().time()
+        turn = max(now, self._next)
+        # Boshqa event loop (sinovlar) yoki soat farqi: navbat hech qachon 5 daqiqadan uzoqqa ketmaydi
+        if turn > now + 300:
+            turn = now
+        self._next = turn + self._gap
+
+        if turn > now:
+            await asyncio.sleep(turn - now)
+
+    def hold(self, seconds):
+        """Telegram «kuting» dedi: hamma yuborishlar shuncha to'xtaydi."""
+
+        self._next = max(self._next, asyncio.get_running_loop().time() + seconds)
+
+
+telegram_pace = Pace(MESSAGES_PER_SECOND)

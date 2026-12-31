@@ -1025,8 +1025,28 @@ async def discover(username, password):
     return await asyncio.to_thread(discover_sync, username, password)
 
 
+_EVENTS_SECONDS = 120
+_events_cache = {}     # kalendarlar -> (olingan vaqt, vazifa)
+
+
 async def fetch_events(calendar_ids, now=None):
-    return await asyncio.to_thread(fetch_events_sync, list(calendar_ids), now)
+    """Bir guruhning kalendari bitta: 2 daqiqa ichida so'ragan guruhdoshlarga (bot va ilova) bitta o'qish yetadi."""
+
+    key, loop = tuple(sorted(calendar_ids)), asyncio.get_running_loop()
+
+    for old in [item for item, (at, task) in _events_cache.items()
+                if task.get_loop() is not loop or loop.time() - at > _EVENTS_SECONDS]:
+        _events_cache.pop(old)
+
+    if key not in _events_cache:
+        task = asyncio.ensure_future(asyncio.to_thread(fetch_events_sync, list(calendar_ids), now))
+        _events_cache[key] = (loop.time(), task)
+        # Xato saqlanmaydi: keyingi so'rov qayta urinadi
+        task.add_done_callback(
+            lambda done: _events_cache.pop(key, None) if done.cancelled() or done.exception() else None
+        )
+
+    return [dict(event) for event in await asyncio.shield(_events_cache[key][1])]
 
 
 async def connect(username, password, now=None):

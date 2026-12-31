@@ -35,6 +35,7 @@ from service import (
 import portal_http
 import moodle_portal
 from service import UNI1_LABEL, UNI2_LABEL, failed_sites as service_failed_sites
+import concurrency
 from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
 from scheduler import reminder_loop
@@ -3153,12 +3154,22 @@ async def _run_broadcast(ids, text, report_to, copy_from=None):
     sent = failed = 0
     left = {database.LEFT_BLOCKED: [], database.LEFT_DELETED: []}
 
+    async def deliver(telegram_id):
+        if copy_from:
+            await bot.copy_message(telegram_id, copy_from[0], copy_from[1])
+        else:
+            await bot.send_message(telegram_id, escape(text))
+
     for telegram_id in ids:
+        await concurrency.telegram_pace.wait()
+
         try:
-            if copy_from:
-                await bot.copy_message(telegram_id, copy_from[0], copy_from[1])
-            else:
-                await bot.send_message(telegram_id, escape(text))
+            try:
+                await deliver(telegram_id)
+            except TelegramRetryAfter as error:
+                concurrency.telegram_pace.hold(error.retry_after + 1)
+                await concurrency.telegram_pace.wait()
+                await deliver(telegram_id)
             sent += 1
         except TelegramForbiddenError as error:
             # Botni bloklagan / akkaunti o'chirilgan — belgilanadi va ma'lumotlari o'chiriladi
@@ -3167,7 +3178,7 @@ async def _run_broadcast(ids, text, report_to, copy_from=None):
         except Exception:
             failed += 1
 
-        await asyncio.sleep(0.05)  # Telegram chegarasidan oshmaslik uchun
+        await asyncio.sleep(0.05)  # shu payt dars eslatmalari ham ketayotgan bo'lsa, ularga joy qoladi
 
     lines = [f"📣 Yuborildi: {sent}"]
 
@@ -4231,6 +4242,7 @@ async def access_loop():
 async def main():
 
     logger.info("Bot ishga tushmoqda...")
+    concurrency.use_threads()
 
     await database.connect_db()
 
