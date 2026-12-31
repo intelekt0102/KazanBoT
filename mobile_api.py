@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS app_messages (
     seen_at TIMESTAMPTZ
 );
 ALTER TABLE app_messages ADD COLUMN IF NOT EXISTS broadcast BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE app_messages ADD COLUMN IF NOT EXISTS show_preview BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS app_messages_user ON app_messages (user_id, id);
 CREATE TABLE IF NOT EXISTS app_tokens (
     token_hash TEXT PRIMARY KEY,
@@ -1159,6 +1160,29 @@ def _combined_days(accounts, monday, lang):
     return days
 
 
+async def _inbox(user_id):
+    # Only an explicitly public announcement may appear on a locked screen.
+    # Neither private replies nor older broadcasts expose their text by default.
+    row = await database.pool.fetchrow("""
+        SELECT COUNT(*) AS count, COALESCE(MAX(id), 0) AS last,
+               MAX(id) FILTER (WHERE NOT broadcast) AS reply,
+               MAX(id) FILTER (WHERE broadcast) AS announcement,
+               (SELECT CASE WHEN show_preview THEN left(body, 181) END
+                  FROM app_messages
+                 WHERE user_id = $1 AND from_admin AND broadcast AND seen_at IS NULL
+                 ORDER BY id DESC LIMIT 1) AS preview
+        FROM app_messages WHERE user_id = $1 AND from_admin AND seen_at IS NULL
+    """, user_id)
+    result = {"unread": row["count"], "last": row["last"]}
+    if row["announcement"]:
+        result["announcement"] = row["announcement"]
+        result["reply"] = row["reply"] or 0
+        if row["preview"]:
+            text = row["preview"]
+            result["preview"] = text[:180].rstrip() + ("…" if len(text) > 180 else "")
+    return result
+
+
 async def build_state(user_id):
     user = await database.pool.fetchrow(_USER, user_id)
     accounts = await database.pool.fetch("SELECT * FROM app_accounts WHERE user_id = $1 ORDER BY site DESC", user_id)
@@ -1170,10 +1194,7 @@ async def build_state(user_id):
         WHERE user_id = $1 AND created_at > NOW() - INTERVAL '3 days' ORDER BY id DESC LIMIT 20
     """, user_id) if premium else []
 
-    unread = await database.pool.fetchrow(
-        "SELECT COUNT(*) AS count, COALESCE(MAX(id), 0) AS last FROM app_messages "
-        "WHERE user_id = $1 AND from_admin AND seen_at IS NULL", user_id
-    )
+    inbox = await _inbox(user_id)
     until = max(user["trial_until"], paid_until(user) or user["trial_until"])
 
     return {
@@ -1197,7 +1218,7 @@ async def build_state(user_id):
             {"id": row["id"], "day": row["day"].isoformat(), "at": row["created_at"].isoformat(), **_json(row["data"])}
             for row in rows
         ],
-        "messages": {"unread": unread["count"], "last": unread["last"]},
+        "messages": inbox,
         "prices": await prices(),
     }
 

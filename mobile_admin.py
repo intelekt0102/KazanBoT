@@ -304,9 +304,11 @@ async def block(request):
 
 async def broadcast(request):
     await _admin(request)
-    kind, text = (await _body(request)).get("kind"), await _text(request)
+    body = await _body(request)
+    kind, text = body.get("kind"), await _text(request)
+    preview = body.get("preview", False)
 
-    if kind not in AUDIENCES:
+    if kind not in AUDIENCES or not isinstance(preview, bool):
         raise ApiError(400, "bad_request")
 
     async with api._lock("broadcast"):
@@ -317,13 +319,13 @@ async def broadcast(request):
             raise ApiError(409, "duplicate")
 
         rows = await database.pool.fetch(f"""
-            INSERT INTO app_messages (user_id, from_admin, body, broadcast)
-            SELECT u.id, TRUE, $1, TRUE FROM app_users u WHERE {api._USER_KINDS[kind]} AND NOT {api._BLOCKED} RETURNING user_id
-        """, text)
+            INSERT INTO app_messages (user_id, from_admin, body, broadcast, show_preview)
+            SELECT u.id, TRUE, $1, TRUE, $2 FROM app_users u WHERE {api._USER_KINDS[kind]} AND NOT {api._BLOCKED} RETURNING user_id
+        """, text, preview)
 
     await api.push.notify([row["user_id"] for row in rows])
 
-    return web.json_response({"sent": len(rows)})
+    return web.json_response({"sent": len(rows), "preview": preview})
 
 
 async def set_prices(request):
