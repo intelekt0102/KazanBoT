@@ -194,12 +194,10 @@ def split_title_teacher(summary, description=""):
 def day_index(day_name):
     """'Seshanba bugun' -> 1. Topilmasa None."""
 
-    words = str(day_name or "").strip().lower().split()
-
-    if not words:
-        return None
-
-    return _DAY_LOOKUP.get(words[0].strip(".,:;!()"))
+    # Sana yoki bugun belgisi kun nomidan oldin ham kelishi mumkin.
+    words = re.findall(r"[^\W\d_]+", str(day_name or "").lower())
+    found = {_DAY_LOOKUP[word] for word in words if word in _DAY_LOOKUP}
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def parse_time(text):
@@ -285,6 +283,7 @@ def parse_schedule(page_html):
             "sahifa tuzilishi o'zgargan bo'lishi mumkin"
         )
 
+    seen = set()
     for day_element in day_elements:
 
         day_name_element = day_element.select_one(".ws-day-name")
@@ -307,6 +306,11 @@ def parse_schedule(page_html):
             "lessons": []
         }
 
+        index = day_index(day_data["day"])
+        if index is None or index in seen:
+            raise ValueError("Jadval kuni noma’lum yoki takrorlangan")
+        seen.add(index)
+
         # Sayt bu kunni «Dam olish kuni» (ws-day-holiday) deb belgilagan: jadvalda dars turgan
         # bo'lsa ham o'tkazilmaydi (saytning o'z izohi) — darslar olinmaydi, kun belgilanadi.
         if "ws-day-holiday" in day_element.get("class", []) or day_element.select_one(".ws-holiday"):
@@ -319,7 +323,10 @@ def parse_schedule(page_html):
             schedule.append(day_data)
             continue
 
-        for lesson_element in day_element.select(".ws-lesson"):
+        cards = day_element.select(".ws-lesson")
+        if not cards and day_element.select_one(".ws-time, .ws-title, .ws-course, [data-lesson-id]"):
+            raise ValueError("Dars kartasi tuzilishi o‘zgargan")
+        for lesson_element in cards:
 
             def get_text(selector):
                 element = lesson_element.select_one(selector)
@@ -345,10 +352,15 @@ def parse_schedule(page_html):
             else:
                 status = "upcoming"
 
+            when = get_text(".ws-time")
+            course = get_text(".ws-course")
+            title = get_text(".ws-title") or course
+            if not title or parse_time(when) is None:
+                raise ValueError("Dars nomi yoki vaqti o‘qilmadi")
             day_data["lessons"].append({
-                "time": get_text(".ws-time"),
-                "title": get_text(".ws-title"),
-                "course": get_text(".ws-course"),
+                "time": when,
+                "title": title,
+                "course": course,
                 "teacher": get_text(".ws-teacher"),
                 "lesson_id": lesson_id,
                 "status": status
@@ -356,6 +368,8 @@ def parse_schedule(page_html):
 
         schedule.append(day_data)
 
+    if day_elements and not any(day["lessons"] or day.get("holiday") for day in schedule) and not schedule_container.select_one(".ws-empty"):
+        raise ValueError("Bo‘sh hafta saytda tasdiqlanmagan")
     return schedule
 
 
@@ -554,7 +568,7 @@ def current_lessons(schedule, now=None):
 def notification_key(lesson, date):
     """Vaqti bir xil bo‘lgan turli darslarni ajratish. ID bo‘lmasa nomga tayanamiz."""
     source = lesson.get("source") or "kiu"
-    identity = lesson.get("lesson_id") or lesson.get("title")
+    identity = lesson.get("lesson_id") or course_title(lesson.get("title"), lesson.get("course"))
     return f"{date.isoformat()}|{source}|{lesson.get('time')}|{identity}"
 
 
@@ -619,6 +633,17 @@ def _status_text(info, labels):
     return labels["st_planned"]
 
 
+def course_title(title, course):
+    """Bir xil «Amaliy mashg‘ulot» sarlavhali turli fanlarni ajratadi."""
+    course = (course or "").strip()
+    title = (title or "").strip()
+    if not title:
+        return course
+    if not course or _plain(course) in _plain(title):
+        return title
+    return f"{course} — {title}"
+
+
 def lesson_title_and_teacher(lesson):
     """
     Fan nomi va ustoz. 1-saytda ustoz ko'pincha fan nomining oxirida turadi
@@ -643,6 +668,7 @@ def format_lesson(lesson, lang="uz", show_status=False, now=None):
     labels = LABELS.get(lang, LABELS["uz"])
     title, teacher = lesson_title_and_teacher(lesson)
     when = str(lesson.get("time") or "").strip()
+    title = course_title(title, lesson.get("course"))
     name = escape((title or labels["unknown"])[:360], quote=False)
     first = f"{escape(when[:36])} · {name}" if when else name
     lines = [f"<b>{first}</b>"]

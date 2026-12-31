@@ -22,6 +22,7 @@ from html import escape
 import database
 from schedule import (
     DAY_DISPLAY,
+    course_title,
     day_index,
     format_lesson,
     lesson_start,
@@ -63,6 +64,7 @@ def day_snapshot(day):
             "source": _source(lesson),
             "time": str(lesson.get("time") or "").strip(),
             "title": title,
+            "course": lesson.get("course") or "",
             "teacher": teacher,
             "uni": lesson.get("uni") or "",
             "portal_url": lesson.get("portal_url") or "",
@@ -97,6 +99,13 @@ def diff_day(old, new, date, now):
 
     old_items = _upcoming(old.get("lessons", []), date, now)
     new_items = _upcoming(new.get("lessons", []), date, now)
+
+    # Eski bot nusxalarida fan maydoni yo‘q. Birinchi yangilashda
+    # faqat fan qo‘shilgani uchun yolg‘on xabar yubormaymiz.
+    if all("course" in item for item in old_items + new_items):
+        def named(items):
+            return [dict(item, title=course_title(item["title"], item["course"])) for item in items]
+        old_items, new_items = named(old_items), named(new_items)
 
     old_keys = {_identity(item) for item in old_items}
     new_keys = {_identity(item) for item in new_items}

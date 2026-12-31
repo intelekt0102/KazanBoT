@@ -233,9 +233,14 @@ def parse_sesskey(html):
 # ==========================================
 
 def _course_id(href):
-    match = re.search(r"course/view\.php\?id=(\d+)", href or "")
-
-    return int(match.group(1)) if match else None
+    try:
+        url = urllib.parse.urlsplit(href or "")
+    except ValueError:
+        return None
+    if not url.path.endswith("course/view.php"):
+        return None
+    ids = urllib.parse.parse_qs(url.query).get("id", [])
+    return int(ids[0]) if len(ids) == 1 and ids[0].isdecimal() else None
 
 
 def find_group_courses(html):
@@ -243,7 +248,7 @@ def find_group_courses(html):
 
     result = {}
 
-    for link in _soup(html).select("a[href*='course/view.php?id=']"):
+    for link in _soup(html).select("a[href*='course/view.php']"):
         course_id = _course_id(link.get("href"))
         name = " ".join(link.get_text(" ", strip=True).split())
 
@@ -267,10 +272,8 @@ def group_courses_from_ajax(payload):
         return result
 
     for course in courses:
-        name = str(course.get("fullname") or course.get("shortname") or "")
-        match = GROUP_RE.search(name)
-
-        if match and course.get("id"):
+        match = GROUP_RE.search(str(course.get("fullname") or "")) or GROUP_RE.search(str(course.get("shortname") or ""))
+        if match and str(course.get("id")).isdecimal():
             result.append({"id": int(course["id"]), "name": f"{match.group(1)} {match.group(2)}"})
 
     return result
@@ -991,20 +994,24 @@ def build_week(events, now=None, week=0, lang="uz", portal_url=None):
 # ==========================================
 
 def fetch_events_sync(calendar_ids, now=None):
-    """Barcha kalendarlardan oyna ichidagi darslar. Hech biri ochilmasa — xato."""
+    """Dars kalendari to‘liq olinmasa, qisman javob eski jadvalni almashtirmasin."""
 
     now = now or datetime.now(TZ)
     window_start, window_end = window_for(now)
 
     events, errors = [], []
 
-    lessons_ids = lesson_calendars(calendar_ids)
+    if not lesson_calendars(calendar_ids):
+        raise MoodleCalendarNotFound("Dars kalendari topilmadi")
 
     for calendar_id in calendar_ids:
         holiday = _is_holiday_calendar(calendar_id)
 
         try:
-            events.extend(parse_ics(fetch_ics_sync(calendar_id), window_start, window_end, holiday=holiday))
+            raw = fetch_ics_sync(calendar_id).lstrip("\ufeff").strip()
+            if not raw.upper().startswith("BEGIN:VCALENDAR") or not raw.upper().endswith("END:VCALENDAR"):
+                raise MoodleError("Kalendar javobi to‘liq emas")
+            events.extend(parse_ics(raw, window_start, window_end, holiday=holiday))
         except MoodleError as error:
             if holiday:
                 # Bayramlar kalendari ochilmasa — darslar baribir ko'rsatiladi
@@ -1013,7 +1020,7 @@ def fetch_events_sync(calendar_ids, now=None):
 
             errors.append(error)
 
-    if errors and len(errors) == len(lessons_ids):
+    if errors:
         raise errors[0]
 
     events.sort(key=lambda item: item["start"])

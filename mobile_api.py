@@ -35,7 +35,7 @@ import monitoring
 import portal
 import portal_http
 import push
-from schedule import TZ, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule
+from schedule import TZ, course_title, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule
 from security import decrypt_text, encrypt_text
 
 logger = logging.getLogger(__name__)
@@ -219,7 +219,7 @@ def _lesson(lesson, day, site):
     title, teacher = lesson_title_and_teacher(lesson)
     bounds = lesson_bounds(lesson, day)
     start, end, exact = bounds or (None, None, False)
-    identity = lesson.get("lesson_id") or f"{lesson.get('time')}|{title}"
+    identity = lesson.get("lesson_id") or f"{lesson.get('time')}|{course_title(title, lesson.get('course'))}"
 
     return {
         "id": hashlib.sha1(f"{site}|{day}|{identity}".encode()).hexdigest()[:14],
@@ -321,17 +321,25 @@ async def fetch_ru(username, password, lang, extra):
     now = _now()
     monday = _monday(now.date())
 
+    # Eski kalendar ochiq qolsa ham talabani boshqa guruhga o‘tkazishlari mumkin.
     try:
-        if extra.get("calendar_ids"):
+        checked = datetime.fromisoformat(extra.get("discovered_at") or "")
+        recent = timedelta(0) <= now - checked < timedelta(days=1)
+    except (TypeError, ValueError):
+        recent = False
+
+    try:
+        discover = not recent or not extra.get("calendar_ids")
+        if not discover:
             try:
                 events = await moodle_portal.fetch_events(extra["calendar_ids"], now)
-            except moodle_portal.MoodleError:
-                extra = {}   # guruh kalendari almashgan bo'lishi mumkin: saytdan qayta topiladi
+            except moodle_portal.MoodleCalendarNotFound:
+                discover = True
 
-        if not extra.get("calendar_ids"):
+        if discover:
             info, events = await moodle_portal.connect(username, password, now)
-            extra = {"calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
-                     "name": (info.get("full_name") or "")[:100]}
+            extra = {**extra, "calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
+                     "name": (info.get("full_name") or extra.get("name") or "")[:100], "discovered_at": now.isoformat()}
     except moodle_portal.MoodleAuthenticationError as error:
         raise WrongPassword from error
 
@@ -415,25 +423,54 @@ def find_changes(old, new, now):
 # 3. NATIJALAR: amaliy darslar, imtihonlar, muddatlar
 # ==========================================
 
+_EXAM_HEADERS = {
+    "name": {"fan", "fan nomi", "predmet", "дисциплина", "предмет"},
+    "score": {"ball", "baho", "olingan ball", "to'plangan ball", "балл", "баллы", "оценка"},
+    "need": {"o'tish bali", "o'tish balli", "minimal ball", "проходной балл", "минимальный балл"},
+    "date": {"sana", "imtihon sanasi", "sana va vaqt", "дата", "дата экзамена"},
+    "state": {"holat", "holati", "natija", "status", "статус", "результат"},
+}
+_EXAM_LEGACY = {"name": 1, "score": 3, "need": 4, "date": 5, "state": 6}
+
+
 def parse_exams(html):
-    """/profile/exam-results: bo'limlar («Oraliq nazorat», «Yakuniy imtihon») va jadvallar."""
-
+    """Ustunlar sarlavhadan aniqlanadi. Eski sarlavhasiz jadvalda yetti ustun bor."""
     sections = []
-
     for section in BeautifulSoup(html, "html.parser").select(".exam-results-section"):
-        heading = section.select_one("h4")
+        heading = section.select_one("h4, h3")
         rows = []
+        for table in section.select("table.exam-results-table"):
+            columns = {}
+            headers = table.select("tr:has(th)")
+            if headers:
+                for index, th in enumerate(headers[-1].find_all(["td", "th"])):
+                    label = th.get_text(" ", strip=True).lower().strip(" :.")
+                    label = re.sub("[‘’ʻʼ`]", "'", label)
+                    for key, labels in _EXAM_HEADERS.items():
+                        if label in labels:
+                            columns[key] = index
 
-        for row in section.select("table.exam-results-table tr"):
-            cells = [cell.get_text(" ", strip=True) for cell in row.find_all("td")]
-
-            if len(cells) < 7:
-                continue
-
-            rows.append({"name": cells[1], "score": cells[3], "need": cells[4], "date": cells[5], "state": cells[6]})
-
+            for row in table.select("tr"):
+                if row.find("th"):
+                    continue
+                cells = [cell.get_text(" ", strip=True) for cell in row.find_all("td")]
+                if not cells or (len(cells) == 1 and row.select_one("td[colspan]")):
+                    continue
+                if "name" in columns and "score" in columns:
+                    layout = columns
+                elif len(cells) == 7 and all(_EXAM_LEGACY[key] == idx for key, idx in columns.items()):
+                    layout = _EXAM_LEGACY
+                else:
+                    raise ValueError("Imtihon ustunlari tanilmadi")
+                if max(layout.values()) >= len(cells):
+                    raise ValueError("Imtihon qatori to‘liq emas")
+                rows.append({key: cells[layout[key]] if key in layout else "" for key in _EXAM_HEADERS})
+        if section.select_one("table") and not section.select_one("table.exam-results-table"):
+            raise ValueError("Imtihon jadvali o‘zgargan")
         sections.append({"name": heading.get_text(" ", strip=True) if heading else "", "items": rows})
 
+    if not sections:
+        raise ValueError("Imtihon sahifasi tanilmadi")
     return sections
 
 
@@ -442,8 +479,8 @@ _MONTHS = {
     "avgust": 8, "sentyabr": 9, "oktyabr": 10, "noyabr": 11, "dekabr": 12,
 }
 _DATES_RE = re.compile(rf"(\d{{1,2}})\s*(?:-\s*(\d{{1,2}}))?\s*-?\s*({'|'.join(_MONTHS)})", re.I)
-_CONTROL_RE = re.compile(r"^(\d)\s*-\s*oraliq\s+nazorat|^(yakuniy)\s+nazorat", re.I)
-_ITEM_RE = re.compile(r"^\d\s*\.\s*(onlayn\s+test|jonli\s+imtihon|qayta\s+topshirish)", re.I)
+_CONTROL_RE = re.compile(r"^(\d+)\s*-?\s*oraliq\s+nazorat|^(yakuniy)\s+nazorat", re.I)
+_ITEM_RE = re.compile(r"^(?:\d+\s*[.)]\s*)?(onlayn\s+test|jonli\s+imtihon|qayta\s+topshirish)", re.I)
 _KINDS = {"onlayn": "test", "jonli": "oral", "qayta": "retake"}
 
 
@@ -456,7 +493,14 @@ def parse_deadlines(html, today):
     first_year = today.year if today.month >= 9 else today.year - 1
     control, result = None, []
 
-    for line in BeautifulSoup(html, "html.parser").get_text("\n").splitlines():
+    page = BeautifulSoup(html, "html.parser")
+    for br in page.select("br"):
+        br.replace_with("\n")
+    for block in page.select("p, li, div, h3, h4, tr"):
+        block.insert_before("\n")
+        block.insert_after("\n")
+    for line in page.get_text(" ").splitlines():
+        line = re.sub("[–—−]", "-", line)
         line = re.sub(r"\s+", " ", line).strip()
         head = _CONTROL_RE.match(line)
 
@@ -488,6 +532,8 @@ def parse_deadlines(html, today):
                 "to": max(days).isoformat(),
             })
 
+    if control is None:
+        raise ValueError("Nazorat muddatlari sahifasi tanilmadi")
     return result
 
 
@@ -1019,7 +1065,8 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
                             user_id, day, json.dumps(data, ensure_ascii=False),
                         )
 
-        if updated and (found or _plan(old) != _plan(days)):
+        group_changed = _json(row["extra"]).get("group") != extra.get("group")
+        if updated and (found or group_changed or _plan(old) != _plan(days)):
             # Telefon xabarni o'zi ko'rsatadi va eslatmalarini yangi vaqtga ko'chiradi (so'ragan telefon javobdan biladi)
             await push.notify([user_id], urgent=bool(found), skip=(waiting or {}).get("phone"))
 
@@ -1029,30 +1076,40 @@ def _plan(days):
 
     today = _now().date().isoformat()
 
-    return {key: [(lesson.get("time"), lesson.get("title")) for lesson in day["lessons"]]
+    return {key: [(lesson.get("time"), lesson.get("title"), lesson.get("course"), lesson.get("teacher"),
+                   lesson.get("start"), lesson.get("end")) for lesson in day["lessons"]]
             for key, day in days.items() if key >= today and day["lessons"]}
+
+
+def _combined_days(accounts, monday, lang):
+    days = {}
+    for account in accounts:
+        for key, day in _json(account["days"]).items():
+            if date.fromisoformat(key) < monday:
+                continue
+            target = days.setdefault(key, {"date": key, "lessons": [], "holiday": None, "marks": []})
+            for lesson in day["lessons"]:
+                title = course_title(lesson["title"], lesson.get("course"))
+                target["lessons"].append({**lesson, "title": title})
+            if day["holiday"] is not None:
+                target["holiday"] = day["holiday"]
+            target["marks"] += [mark for mark in day["marks"] if mark not in target["marks"]]
+
+    for day in days.values():
+        # Dam olish kuni faqat birinchi platformaga tegishli.
+        if day["holiday"] is not None and day["lessons"]:
+            default = "Выходной" if lang == "ru" else "Dam olish kuni"
+            day["marks"].append("UZ · " + (day["holiday"] or default))
+            day["holiday"] = None
+        day["lessons"].sort(key=lambda lesson: (lesson["start"] or "9", lesson["title"]))
+    return days
 
 
 async def build_state(user_id):
     user = await database.pool.fetchrow(_USER, user_id)
     accounts = await database.pool.fetch("SELECT * FROM app_accounts WHERE user_id = $1 ORDER BY site DESC", user_id)
     premium = is_premium(user)
-    days = {}
-
-    monday = _monday(_now().date())
-
-    for account in accounts:
-        for key, day in _json(account["days"]).items():
-            if date.fromisoformat(key) < monday:
-                continue   # sayt uzoq vaqt o'qilmagan: o'tgan hafta ko'rsatilmaydi
-
-            target = days.setdefault(key, {"date": key, "lessons": [], "holiday": None, "marks": []})
-            target["lessons"] += day["lessons"]
-            target["holiday"] = target["holiday"] if day["holiday"] is None else day["holiday"]
-            target["marks"] += [mark for mark in day["marks"] if mark not in target["marks"]]
-
-    for day in days.values():
-        day["lessons"].sort(key=lambda lesson: (lesson["start"] or "9", lesson["title"]))
+    days = _combined_days(accounts, _monday(_now().date()), user["lang"])
 
     rows = await database.pool.fetch("""
         SELECT id, day, data, created_at FROM app_changes
@@ -1249,9 +1306,13 @@ async def results(request):
 
                 data = build_results(pages, _now().date())
 
+                partial = any(value is None for value in data.values())
                 if saved:   # hozir o'qilmagan bo'lim o'rnida oldingisi qoladi
                     old = _json(saved["data"])
                     data = {key: old.get(key) if value is None else value for key, value in data.items()}
+
+                if partial:
+                    data["partial"] = True
 
                 saved = await database.pool.fetchrow("""
                     INSERT INTO app_results (user_id, data, fetched_at) VALUES ($1, $2::jsonb, NOW())
@@ -1265,8 +1326,11 @@ async def results(request):
                     raise ApiError(503, "site_down") from error
                 problem = "site_down"
 
+    data = _json(saved["data"])
+    if data.pop("partial", False):
+        problem = problem or "site_down"
     return web.json_response({
-        **_json(saved["data"]), "updated": saved["fetched_at"].isoformat(), "problem": problem,
+        **data, "updated": saved["fetched_at"].isoformat(), "problem": problem,
     })
 
 
