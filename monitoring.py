@@ -38,6 +38,7 @@ LABELS = {
         "next": "Navbatdagi dars",
         "risk": "Qolgan barcha darslarni topshirish kerak.",
         "short": "Rejadagi darslar yetmaydi. Ustoz bilan bog‘laning.",
+        "none": "Sizga amaliy darslar biriktirilmagan.",
         "journal": "✅ Jurnalga «O‘tdi» belgisi qo‘yildi",
         "refresh": "🔄 Yangilash",
         "enable": "🔔 «O‘tdi» xabarlarini yoqish",
@@ -64,6 +65,7 @@ LABELS = {
         "next": "Следующее занятие",
         "risk": "Нужно сдать все оставшиеся занятия.",
         "short": "Запланированных занятий недостаточно. Свяжитесь с преподавателем.",
+        "none": "Практические занятия вам не назначены.",
         "journal": "✅ Новая отметка в журнале — «Сдано»",
         "refresh": "🔄 Обновить",
         "enable": "🔔 Включить уведомления о сдаче",
@@ -163,6 +165,9 @@ def parse_report(html):
                     passed[key] = (name, stamp)
 
     if not subjects and not stats:
+        # Sahifa tanildi, lekin bu talabaga (yo'nalishi yoki kursi bo'yicha) amaliy darslar biriktirilmagan
+        if soup.select_one(".pl-period, .pl-legend, .pl-mand"):
+            return Report("", [], {}, None)
         raise ValueError("Unrecognized monitoring page")
     # Never establish a baseline from an incomplete semester journal.
     if not stats.get("passed", "").isdigit() or len(passed) != int(stats["passed"]):
@@ -187,6 +192,8 @@ def report_pages(report, lang, enabled):
         blocks.append(
             f"{labels['attendance']}  <b>{escape(stats['pct'])}</b>\n{counts}\n<i>{labels['note']}</i>"
         )
+    if not report.subjects and not stats:
+        blocks.append(labels["none"])
     if report.subjects:
         blocks.append(f"<b>{labels['quota']}</b>\n{report.period}".rstrip())
     for sub in sorted(report.subjects, key=lambda x: (not x.need, x.left - x.need)):

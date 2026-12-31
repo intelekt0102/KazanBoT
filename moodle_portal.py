@@ -21,6 +21,7 @@ import json
 import base64
 import asyncio
 import hashlib
+import http.client
 import logging
 import urllib.error
 import urllib.parse
@@ -46,7 +47,13 @@ USER_AGENT = (
 # Kalendar vaqti ko'rsatilmagan bo'lsa (Moodle sayti Moskva vaqtida ishlaydi)
 DEFAULT_CALENDAR_TZ = "Europe/Moscow"
 
-GROUP_RE = re.compile(r"(Групп[аы]|Guruh|Group)\s*№?\s*(\d+)", re.IGNORECASE)
+# «Группа 3260», «Группа №3260-А», «Гр. 3260», «3260 группа», «3260-guruh»
+_GROUP_WORD = r"(?:Групп[аы]|Гр\.|Guruhi?|Group)"
+_GROUP_NUMBER = r"\d+(?:\s*[-/]\s*[0-9A-Za-zА-Яа-яЁё]{1,3}\b)?"
+GROUP_RE = re.compile(rf"(?<!\w)({_GROUP_WORD})\s*[№#]?\s*({_GROUP_NUMBER})", re.IGNORECASE)
+GROUP_AFTER_RE = re.compile(rf"(?<!\w)(\d+)\s*[-–]?\s*({_GROUP_WORD})(?!\w)", re.IGNORECASE)
+# Guruh kursining nomi tanilmasa, talabaning shuncha kursidan jadval kalendari qidiriladi
+MAX_FALLBACK_COURSES = 12
 SCHEDULE_LINK_RE = re.compile(r"Расписани|jadval|schedule", re.IGNORECASE)
 CALENDAR_URL_RE = re.compile(
     r"https?://(?:www\.)?calendar\.google\.com/calendar/[^\s\"'<>]*", re.IGNORECASE
@@ -99,7 +106,8 @@ def _open(opener, url, data=None, headers=None):
     except urllib.error.HTTPError:
         raise
 
-    except (urllib.error.URLError, OSError, TimeoutError) as error:
+    # HTTPException — javob yarmida uzilgan (IncompleteRead): yarim kalendar o'qilmaydi
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as error:
         raise MoodleError(f"Tarmoq xatosi ({url}): {error}") from error
 
 
@@ -134,7 +142,12 @@ def is_logged_in(html):
 def parse_login_form(html):
     """Login formasidagi barcha yashirin maydonlar (logintoken, anchor ...)."""
 
-    form = _soup(html).select_one("form#login") or _soup(html).select_one("form.login-form")
+    soup = _soup(html)
+    form = soup.select_one("form#login") or soup.select_one("form.login-form")
+
+    if form is None:
+        # Sayt dizayni (mavzusi) almashsa ham parol maydoni bor forma — kirish formasi
+        form = next((item for item in soup.select("form") if item.select_one("input[type=password]")), None)
 
     if form is None:
         raise MoodleError("Login formasi topilmadi.")
@@ -146,6 +159,8 @@ def parse_login_form(html):
 
     action = urllib.parse.urljoin(login_url(), form.get("action") or login_url())
 
+    if urllib.parse.urlsplit(action)[:2] != urllib.parse.urlsplit(BASE_URL)[:2]:
+        raise MoodleError("Kirish formasi boshqa saytga yo‘naltirildi")
     return action, fields
 
 
@@ -243,6 +258,39 @@ def _course_id(href):
     return int(ids[0]) if len(ids) == 1 and ids[0].isdecimal() else None
 
 
+def _group_name(text):
+    """«Группа 3260» — kurs nomidagi guruh. Topilmasa None."""
+
+    match = GROUP_RE.search(text or "")
+
+    if match:
+        word, number = match.groups()
+    else:
+        match = GROUP_AFTER_RE.search(text or "")
+
+        if not match:
+            return None
+
+        number, word = match.groups()
+
+    return f"{word[:1].upper()}{word[1:]} {''.join(number.split())}"
+
+
+def find_courses(html):
+    """HTML ichidagi hamma kurslar (guruh nomi tanilmagan bo'lsa kerak bo'ladi)."""
+
+    result = {}
+
+    for link in _soup(html).select("a[href*='course/view.php']"):
+        course_id = _course_id(link.get("href"))
+        name = " ".join(link.get_text(" ", strip=True).split())
+
+        if course_id is not None and name:
+            result.setdefault(course_id, {"id": course_id, "name": name[:80]})
+
+    return list(result.values())
+
+
 def find_group_courses(html):
     """HTML ichidagi «Группа 3260» kurslari: [{"id", "name"}] (takrorlarsiz)."""
 
@@ -252,17 +300,19 @@ def find_group_courses(html):
         course_id = _course_id(link.get("href"))
         name = " ".join(link.get_text(" ", strip=True).split())
 
-        if course_id is None or not GROUP_RE.search(name):
+        if course_id is None or not _group_name(name):
             continue
 
-        match = GROUP_RE.search(name)
-        result.setdefault(course_id, {"id": course_id, "name": f"{match.group(1)} {match.group(2)}"})
+        result.setdefault(course_id, {"id": course_id, "name": _group_name(name)})
 
     return list(result.values())
 
 
-def group_courses_from_ajax(payload):
-    """Moodle AJAX javobidan (core_course_get_enrolled_courses_by_timeline_classification) guruhlar."""
+def group_courses_from_ajax(payload, groups_only=True):
+    """
+    Moodle AJAX javobidan (core_course_get_enrolled_courses_by_timeline_classification) guruhlar;
+    groups_only=False — hamma kurslar.
+    """
 
     result = []
 
@@ -272,14 +322,16 @@ def group_courses_from_ajax(payload):
         return result
 
     for course in courses:
-        match = GROUP_RE.search(str(course.get("fullname") or "")) or GROUP_RE.search(str(course.get("shortname") or ""))
-        if match and str(course.get("id")).isdecimal():
-            result.append({"id": int(course["id"]), "name": f"{match.group(1)} {match.group(2)}"})
+        name = str(course.get("fullname") or course.get("shortname") or "")
+        group = _group_name(name) or _group_name(str(course.get("shortname") or ""))
+
+        if str(course.get("id")).isdecimal() and (group or (name and not groups_only)):
+            result.append({"id": int(course["id"]), "name": group or name[:80]})
 
     return result
 
 
-def _ajax_group_courses(opener, sesskey):
+def _ajax_courses(opener, sesskey):
     body = json.dumps([{
         "index": 0,
         "methodname": "core_course_get_enrolled_courses_by_timeline_classification",
@@ -293,28 +345,35 @@ def _ajax_group_courses(opener, sesskey):
 
     try:
         raw = _open(opener, url, data=body, headers={"Content-Type": "application/json"})
-        return group_courses_from_ajax(json.loads(raw))
+        return group_courses_from_ajax(json.loads(raw), groups_only=False)
 
     except (urllib.error.HTTPError, MoodleError, ValueError) as error:
         logger.info("Moodle AJAX orqali kurslarni olib bo'lmadi: %s", error)
         return []
 
 
-def schedule_page_links(course_html):
+def schedule_page_links(course_html, only_matching=False):
     """Guruh sahifasidagi «Расписание онлайн занятий...» havolalari (avval mos keladiganlari)."""
 
     matching, others = [], []
 
-    for link in _soup(course_html).select("a[href*='mod/page/view.php']"):
+    for link in _soup(course_html).select("a[href*='/mod/']"):
         href = urllib.parse.urljoin(BASE_URL + "/", link["href"].split("#")[0])
         text = link.get_text(" ", strip=True)
+        module = re.search(r"/mod/(\w+)/view\.php", href)
+
+        # Jadval odatda «page» sahifasida; boshqa turga (kitob, papka ...) ko'chirilsa — nomidan topiladi
+        if not module or not href.startswith(BASE_URL + "/") or (
+            module.group(1) != "page" and not SCHEDULE_LINK_RE.search(text)
+        ):
+            continue
 
         bucket = matching if SCHEDULE_LINK_RE.search(text) else others
 
         if href not in matching and href not in others:
             bucket.append(href)
 
-    return matching + others
+    return matching if only_matching else matching + others
 
 
 def _decode_calendar_id(value):
@@ -399,57 +458,46 @@ def discover_sync(username, password):
     full_name = parse_full_name(home_html)
 
     # 1) /my/ sahifasi, 2) «Мои курсы», 3) AJAX (blok JavaScript bilan yuklansa)
-    groups = find_group_courses(home_html)
+    groups, courses = find_group_courses(home_html), find_courses(home_html)
 
     if not groups:
+        sesskey = parse_sesskey(home_html)
+
         try:
             courses_html = _open(opener, f"{BASE_URL}/my/courses.php")
             groups = find_group_courses(courses_html)
+            courses += find_courses(courses_html)
             full_name = full_name or parse_full_name(courses_html)
-            sesskey = parse_sesskey(courses_html) or parse_sesskey(home_html)
+            sesskey = parse_sesskey(courses_html) or sesskey
         except (urllib.error.HTTPError, MoodleError):
-            sesskey = parse_sesskey(home_html)
+            pass
 
         if not groups and sesskey:
-            groups = _ajax_group_courses(opener, sesskey)
-
-    if not groups:
-        raise MoodleGroupNotFound("Hisobda «Группа ...» kursi topilmadi.")
+            courses += _ajax_courses(opener, sesskey)
+            groups = [{**course, "name": _group_name(course["name"])} for course in courses if _group_name(course["name"])]
 
     calendar_ids, schedule_url = [], None
 
-    for group in groups:
-        course_url = f"{BASE_URL}/course/view.php?id={group['id']}"
+    if groups:
+        for group in groups:
+            group["schedule_url"], found = _course_calendars(opener, group["id"])
+            calendar_ids += [item for item in found if item not in calendar_ids]
+            schedule_url = schedule_url or group["schedule_url"]
+    else:
+        # Universitet guruh kursining nomini o'zgartirgan bo'lishi mumkin: jadval kalendari bor kurs — guruh kursi
+        unique = {course["id"]: course for course in courses}
 
-        try:
-            course_html = _open(opener, course_url)
-        except urllib.error.HTTPError as error:
-            logger.info("Guruh sahifasi ochilmadi (%s): %s", course_url, error)
-            continue
+        for course in list(unique.values())[:MAX_FALLBACK_COURSES]:
+            page_url, found = _course_calendars(opener, course["id"], only_matching=True)
 
-        found = extract_calendar_ids(course_html)
-        page_url = course_url if found else None
+            if lesson_calendars(found):
+                logger.warning("do-kazankiu.ru: guruh nomi tanilmadi, jadval «%s» kursidan olindi", course["name"])
+                groups = [{**course, "schedule_url": page_url}]
+                calendar_ids, schedule_url = found, page_url
+                break
 
-        if not found:
-            for link in schedule_page_links(course_html)[:5]:
-                try:
-                    page_html = _open(opener, link)
-                except urllib.error.HTTPError:
-                    continue
-
-                found = extract_calendar_ids(page_html)
-
-                if found:
-                    page_url = link
-                    break
-
-        group["schedule_url"] = page_url
-
-        for calendar_id in found:
-            if calendar_id not in calendar_ids:
-                calendar_ids.append(calendar_id)
-
-        schedule_url = schedule_url or page_url
+        if not groups:
+            raise MoodleGroupNotFound("Hisobda «Группа ...» kursi topilmadi.")
 
     if not lesson_calendars(calendar_ids):
         raise MoodleCalendarNotFound("Guruh sahifasida Google Calendar topilmadi.")
@@ -460,6 +508,42 @@ def discover_sync(username, password):
         "calendar_ids": calendar_ids,
         "schedule_url": schedule_url or f"{BASE_URL}/my/",
     }
+
+
+def _open_page(opener, url):
+    """Sahifa yoki None (yopiq/yo'q). Sayt nosozligi (5xx) — xato: aks holda guruhning darslari «yo'qolib» qoladi."""
+
+    try:
+        return _open(opener, url)
+    except urllib.error.HTTPError as error:
+        if error.code >= 500 or error.code == 429:
+            raise MoodleError(f"Sayt xatosi ({url}): HTTP {error.code}") from error
+
+        logger.info("Sahifa ochilmadi (%s): %s", url, error)
+        return None
+
+
+def _course_calendars(opener, course_id, only_matching=False):
+    """Kurs sahifasi yoki undagi jadval sahifasidan kalendarlar: (sahifa manzili yoki None, [ID])."""
+
+    course_url = f"{BASE_URL}/course/view.php?id={course_id}"
+    course_html = _open_page(opener, course_url)
+
+    if course_html is None:
+        return None, []
+
+    found = extract_calendar_ids(course_html)
+
+    if found:
+        return course_url, found
+
+    for link in schedule_page_links(course_html, only_matching)[:5]:
+        found = extract_calendar_ids(_open_page(opener, link))
+
+        if found:
+            return link, found
+
+    return None, []
 
 
 # ==========================================
@@ -478,15 +562,21 @@ def fetch_ics_sync(calendar_id):
     opener.addheaders = [("User-Agent", USER_AGENT)]
 
     try:
-        return _open(opener, ics_url(calendar_id))
+        text = _open(opener, ics_url(calendar_id))
 
     except urllib.error.HTTPError as error:
-        if error.code in (401, 403, 404):
+        if 400 <= error.code < 500 and error.code not in (408, 429):
             raise MoodleCalendarNotFound(
                 f"Kalendar ochiq emas yoki o'chirilgan (HTTP {error.code})."
             ) from error
 
         raise MoodleError(f"Kalendarni olishda xato: HTTP {error.code}") from error
+
+    # Kalendar o'rniga boshqa sahifa (masalan Google ogohlantirishi) yoki chala fayl kelsa, bu «darslar yo'q» EMAS
+    if "BEGIN:VCALENDAR" not in text.upper() or "END:VCALENDAR" not in text.upper():
+        raise MoodleError("Kalendar o'rniga tushunarsiz javob keldi.")
+
+    return text
 
 
 def _unfold(text):
@@ -676,6 +766,29 @@ def _all_day_span(event, default_tz):
     return start, min(end, start + timedelta(days=60))
 
 
+def _repeat_all_day(event, first_day, after_last, window_start, window_end):
+    """Kun bo'yi yozuv takrorlansa (har yilgi bayram, har haftalik imtihon kuni) — oynadagi hamma takrori."""
+
+    if "RRULE" not in event:
+        return [(first_day, after_last)]
+
+    length = after_last - first_day
+    excluded = {
+        item.strip()[:8] for _, value in event.get("EXDATE", []) for item in value.split(",")
+    }
+    rule = re.sub(r"(UNTIL=\d{8})T\d{6}Z?", r"\1", _first(event, "RRULE")[1])
+
+    try:
+        found = rrulestr("RRULE:" + rule, dtstart=datetime.combine(first_day, dtime(0, 0))).between(
+            window_start.replace(tzinfo=None) - length, window_end.replace(tzinfo=None), inc=True
+        )
+    except (ValueError, TypeError) as error:
+        logger.info("RRULE o'qilmadi (%s): %s", _text(event, "UID"), error)
+        return [(first_day, after_last)]
+
+    return [(item.date(), item.date() + length) for item in found if f"{item:%Y%m%d}" not in excluded]
+
+
 def parse_ics(text, window_start, window_end, holiday=False):
     """
     .ics matnidan [window_start, window_end) oralig'idagi darslar.
@@ -768,22 +881,22 @@ def parse_ics(text, window_start, window_end, holiday=False):
         if _text(event, "STATUS").upper() == "CANCELLED" or not _text(event, "SUMMARY").strip():
             continue
 
-        first_day, after_last = span
-        start = datetime.combine(first_day, dtime(0, 0), TZ)
-        end = datetime.combine(after_last, dtime(0, 0), TZ)
+        for first_day, after_last in _repeat_all_day(event, *span, window_start, window_end):
+            start = datetime.combine(first_day, dtime(0, 0), TZ)
+            end = datetime.combine(after_last, dtime(0, 0), TZ)
 
-        if end <= window_start or start >= window_end:
-            continue
+            if end <= window_start or start >= window_end:
+                continue
 
-        occurrences.append({
-            "uid": _text(event, "UID"),
-            "start": start,
-            "end": end,
-            "title": " ".join(_text(event, "SUMMARY").split()),
-            "teacher": "",
-            "all_day": True,
-            "holiday": bool(holiday),
-        })
+            occurrences.append({
+                "uid": _text(event, "UID"),
+                "start": start,
+                "end": end,
+                "title": " ".join(_text(event, "SUMMARY").split()),
+                "teacher": "",
+                "all_day": True,
+                "holiday": bool(holiday),
+            })
 
     for event in masters:
         try:
@@ -994,14 +1107,15 @@ def build_week(events, now=None, week=0, lang="uz", portal_url=None):
 # ==========================================
 
 def fetch_events_sync(calendar_ids, now=None):
-    """Dars kalendari to‘liq olinmasa, qisman javob eski jadvalni almashtirmasin."""
+    """Barcha kalendarlardan oyna ichidagi darslar. Hech biri ochilmasa — xato."""
 
     now = now or datetime.now(TZ)
     window_start, window_end = window_for(now)
 
     events, errors = [], []
 
-    if not lesson_calendars(calendar_ids):
+    lessons_ids = lesson_calendars(calendar_ids)
+    if not lessons_ids:
         raise MoodleCalendarNotFound("Dars kalendari topilmadi")
 
     for calendar_id in calendar_ids:
@@ -1020,12 +1134,20 @@ def fetch_events_sync(calendar_ids, now=None):
 
             errors.append(error)
 
-    if errors:
-        raise errors[0]
+    # O'chirilgan kalendar qolganlariga xalaqit bermaydi. Vaqtinchalik xatoda esa saqlangan jadval qoladi:
+    # aks holda shu kalendarning darslari «olib tashlandi» bo'lib ko'rinardi
+    temporary = [error for error in errors if not isinstance(error, MoodleCalendarNotFound)]
 
-    events.sort(key=lambda item: item["start"])
+    if errors and (temporary or len(errors) == len(lessons_ids)):
+        raise (temporary or errors)[0]
 
-    return events
+    # Ikki guruh kalendarida bitta umumiy dars (yoki bayram) turgan bo'lsa, u bir marta ko'rsatiladi
+    unique = {}
+
+    for item in events:
+        unique.setdefault((item["start"], item["end"], item["title"], item["teacher"]), item)
+
+    return sorted(unique.values(), key=lambda item: item["start"])
 
 
 async def discover(username, password):

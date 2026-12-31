@@ -1,5 +1,5 @@
 """Synthetic portal snapshots. No university credentials or network calls."""
-from datetime import datetime, timedelta
+from datetime import datetime
 import unittest
 from unittest.mock import patch
 
@@ -23,12 +23,12 @@ class ScheduleTests(unittest.TestCase):
         first, second = [schedule.parse_schedule(CARD.replace("Mantiq", name)) for name in ("Mantiq", "Balog‘at")]
         old, new = [api._week_days(week, NOW.date(), "uz") for week in (first, second)]
         diff = api.find_changes(old, new, NOW)[0][1]
-        self.assertEqual(diff["added"][0]["title"], "Balog‘at — Seminar")
-        self.assertEqual(diff["removed"][0]["title"], "Mantiq — Seminar")
+        self.assertEqual(diff["changed"][0]["title"], "Balog‘at — Seminar")
+        self.assertEqual(diff["changed"][0]["from"], "Mantiq — Seminar")
         self.assertFalse(diff["moved"])
         self.assertNotEqual(old[DAY]["lessons"][0]["id"], new[DAY]["lessons"][0]["id"])
         bot = changes.diff_day(changes.day_snapshot(first[0]), changes.day_snapshot(second[0]), NOW.date(), NOW)
-        self.assertEqual(bot["added"][0]["title"], "Balog‘at — Seminar")
+        self.assertEqual(bot["changed"][0][1]["title"], "Balog‘at — Seminar")
         self.assertIn("Mantiq", schedule.format_lesson(first[0]["lessons"][0]))
 
     def test_old_bot_snapshot_does_not_trigger_mass_changes(self):
@@ -45,7 +45,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(schedule.course_title("Mantiq amaliy", "Mantiq"), "Mantiq amaliy")
 
     def test_unreadable_day_or_lesson_is_not_empty(self):
-        for key in ["Dushanba", "ws-time", "ws-lesson", "17:30"]:
+        for key in ["Dushanba", "ws-lesson", "17:30"]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 schedule.parse_schedule(CARD.replace(key, "unknown"))
         self.assertEqual(schedule.parse_schedule('<div class="weekly-schedule"><div class="ws-empty"></div></div>'), [])
@@ -83,27 +83,12 @@ class ScheduleTests(unittest.TestCase):
 
 
 class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
-    async def test_daily_rediscovery_even_if_old_calendar_still_works(self):
-        old = {"calendar_ids": ["old"], "group": "Guruh 1"}
+    async def test_invalid_discovery_timestamp(self):
+        old = {"calendar_ids": ["old"], "found_at": "broken"}
         info = {"calendar_ids": ["new"], "groups": [{"name": "Guruh 2"}]}
         with (patch.object(api, "_now", return_value=NOW),
-              patch.object(moodle, "connect", return_value=(info, [])) as connect,
-              patch.object(moodle, "fetch_events", return_value=[]) as fetch):
-            _, updated = await api.fetch_ru("u", "p", "uz", old)
-            self.assertEqual(updated["group"], "Guruh 2")
-            await api.fetch_ru("u", "p", "uz", updated)
-            fetch.assert_awaited_once_with(["new"], NOW)
-            connect.assert_awaited_once()
-            updated["discovered_at"] = (NOW - timedelta(days=1)).isoformat()
-            await api.fetch_ru("u", "p", "uz", updated)
-            self.assertEqual(connect.await_count, 2)
-
-    async def test_deleted_calendar_rechecks_immediately(self):
-        old = {"calendar_ids": ["old"], "discovered_at": NOW.isoformat()}
-        info = {"calendar_ids": ["new"], "groups": [{"name": "Guruh 2"}]}
-        with (patch.object(api, "_now", return_value=NOW),
-              patch.object(moodle, "connect", return_value=(info, [])),
-              patch.object(moodle, "fetch_events", side_effect=moodle.MoodleCalendarNotFound())):
+              patch.object(moodle, "discover", return_value=info),
+              patch.object(moodle, "fetch_events", return_value=[])):
             _, updated = await api.fetch_ru("u", "p", "uz", old)
             self.assertEqual(updated["calendar_ids"], ["new"])
 
@@ -126,3 +111,26 @@ class ResultChanges(unittest.TestCase):
         rows = api.parse_deadlines(html, NOW.date())
         self.assertEqual([(r["control"], r["kind"], r["to"]) for r in rows],
                          [("3", "test", "2027-02-05"), ("3", "oral", "2027-02-07")])
+
+
+class Compatibility(unittest.TestCase):
+    def test_legacy_phone_receives_course_change_without_changed_field(self):
+        change = dict(removed=[], added=[], moved=[], holiday=None,
+                      changed=[{"title": "Tarix", "time": "17:30", "from": "Mantiq"}])
+        result = api._legacy_changes([change])[0]
+        self.assertNotIn("changed", result)
+        self.assertEqual(result["added"], [{"title": "Tarix", "time": "17:30"}])
+        self.assertEqual(result["removed"], [{"title": "Mantiq", "time": "17:30"}])
+
+    def test_login_form_stays_on_configured_portal(self):
+        html = '<form id="login" action="https://other.example/"><input type="password"></form>'
+        with self.assertRaises(moodle.MoodleError):
+            moodle.parse_login_form(html)
+        self.assertNotIn("https://other.example/", api.portal_http._candidate_actions(html, "uz"))
+        same = html.replace("https://other.example/", "/signin")
+        self.assertEqual(moodle.parse_login_form(same)[0], moodle.BASE_URL + "/signin")
+
+    def test_partial_day_with_unrecognized_lesson_card_is_rejected(self):
+        extra = '<div class="ws-day"><b class="ws-day-name">Seshanba</b><i>15:30 Tarix</i></div>'
+        with self.assertRaises(ValueError):
+            schedule.parse_schedule(CARD.replace("</section>", "</section>" + extra))

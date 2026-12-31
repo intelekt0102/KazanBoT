@@ -53,8 +53,9 @@ class ChangeTests(unittest.TestCase):
                "2027-01-14": day(holiday="Ta'til"), "2027-01-20": day(lesson("17:30", "Yangi hafta"))}
         found = dict(api.find_changes(old, new, self.now))
         self.assertEqual(found[date(2027, 1, 11)]["moved"], [{"time": "20:30", "title": "Tafsir", "from": "20:00"}])
-        self.assertEqual(found[date(2027, 1, 13)]["removed"], [{"time": "18:45", "title": "Fiqh"}])
-        self.assertEqual(found[date(2027, 1, 13)]["added"], [{"time": "18:45", "title": "Hadis"}])
+        self.assertEqual(found[date(2027, 1, 13)]["changed"], [{"time": "18:45", "title": "Hadis", "from": "Fiqh"}])
+        self.assertEqual(found[date(2027, 1, 13)]["removed"], [])
+        self.assertEqual(found[date(2027, 1, 13)]["added"], [])
         self.assertEqual(found[date(2027, 1, 14)]["holiday"], "Ta'til")
         self.assertNotIn(date(2027, 1, 20), found)   # birinchi marta ko'rilgan hafta — o'zgarish emas
         self.assertEqual(len(found), 3)

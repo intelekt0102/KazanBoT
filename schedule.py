@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime, timedelta, time as dtime
 from html import escape
@@ -6,19 +7,19 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 
-BASE_URL = "https://uz.do-kazankiu.ru"
+BASE_URL = os.getenv("PORTAL_BASE_URL", "https://uz.do-kazankiu.ru").rstrip("/")
 TZ = ZoneInfo("Asia/Tashkent")
 
 # Hafta kunlari (0 = dushanba). Nomlarni FAQAT to'liq so'z sifatida solishtiramiz:
 # "shanba" so'zi "dushanba", "seshanba" ichida ham bor, shuning uchun "in" ishlatib bo'lmaydi.
 DAY_NAMES = {
-    0: ("dushanba", "понедельник", "monday"),
-    1: ("seshanba", "вторник", "tuesday"),
-    2: ("chorshanba", "среда", "wednesday"),
-    3: ("payshanba", "четверг", "thursday"),
-    4: ("juma", "пятница", "friday"),
-    5: ("shanba", "суббота", "saturday"),
-    6: ("yakshanba", "воскресенье", "sunday"),
+    0: ("dushanba", "душанба", "понедельник", "monday"),
+    1: ("seshanba", "сешанба", "вторник", "tuesday"),
+    2: ("chorshanba", "чоршанба", "среда", "wednesday"),
+    3: ("payshanba", "пайшанба", "четверг", "thursday"),
+    4: ("juma", "жума", "пятница", "friday"),
+    5: ("shanba", "шанба", "суббота", "saturday"),
+    6: ("yakshanba", "якшанба", "воскресенье", "sunday"),
 }
 
 _DAY_LOOKUP = {
@@ -283,8 +284,10 @@ def parse_schedule(page_html):
             "sahifa tuzilishi o'zgargan bo'lishi mumkin"
         )
 
+    unread = False   # darsi bor-u, darslari topilmagan kun
+
     seen = set()
-    for day_element in day_elements:
+    for position, day_element in enumerate(day_elements):
 
         day_name_element = day_element.select_one(".ws-day-name")
 
@@ -307,8 +310,13 @@ def parse_schedule(page_html):
         }
 
         index = day_index(day_data["day"])
-        if index is None or index in seen:
-            raise ValueError("Jadval kuni noma’lum yoki takrorlangan")
+        if index is None:
+            if len(day_elements) != 7:
+                raise ValueError("Kun nomi tanilmadi")
+            index = position
+            day_data["day"] = DAY_DISPLAY["uz"][position]
+        if index in seen:
+            raise ValueError("Kun takrorlangan")
         seen.add(index)
 
         # Sayt bu kunni «Dam olish kuni» (ws-day-holiday) deb belgilagan: jadvalda dars turgan
@@ -323,10 +331,7 @@ def parse_schedule(page_html):
             schedule.append(day_data)
             continue
 
-        cards = day_element.select(".ws-lesson")
-        if not cards and day_element.select_one(".ws-time, .ws-title, .ws-course, [data-lesson-id]"):
-            raise ValueError("Dars kartasi tuzilishi o‘zgargan")
-        for lesson_element in cards:
+        for lesson_element in day_element.select(".ws-lesson"):
 
             def get_text(selector):
                 element = lesson_element.select_one(selector)
@@ -352,25 +357,59 @@ def parse_schedule(page_html):
             else:
                 status = "upcoming"
 
-            when = get_text(".ws-time")
-            course = get_text(".ws-course")
-            title = get_text(".ws-title") or course
-            if not title or parse_time(when) is None:
-                raise ValueError("Dars nomi yoki vaqti o‘qilmadi")
+            # Vaqt belgisi (.ws-time) o'zgarsa ham dars vaqti matndan topiladi
+            time_text = get_text(".ws-time")
+
+            if not time_text:
+                clock = re.search(r"\b\d{1,2}:\d{2}\b", lesson_element.get_text(" ", strip=True))
+                time_text = clock.group(0) if clock else ""
+
             day_data["lessons"].append({
-                "time": when,
-                "title": title,
-                "course": course,
+                "time": time_text,
+                "title": get_text(".ws-title") or get_text(".ws-course"),
+                "course": get_text(".ws-course"),
                 "teacher": get_text(".ws-teacher"),
                 "lesson_id": lesson_id,
                 "status": status
             })
 
+        if not day_data["lessons"] and "ws-day-empty" not in day_element.get("class", []) and re.search(
+            r"\b\d{1,2}:\d{2}\b", day_element.get_text(" ", strip=True)
+        ):
+            unread = True
+
         schedule.append(day_data)
 
-    if day_elements and not any(day["lessons"] or day.get("holiday") for day in schedule) and not schedule_container.select_one(".ws-empty"):
+    if day_elements and not schedule_container.select_one(".ws-day-empty, .ws-empty") and not any(
+        day["lessons"] or day.get("holiday") for day in schedule
+    ):
         raise ValueError("Bo‘sh hafta saytda tasdiqlanmagan")
+    _check_structure(schedule, unread)
+
     return schedule
+
+
+def shows_last_week(schedule, now):
+    """
+    Dushanba kechasi sayt hali yakshanbada bo'lishi mumkin (serveri Moskva vaqtida, 2 soat orqada): «joriy hafta»
+    sahifasi o'tgan haftaniki. Saytning o'z «bugun» belgisidan bilinadi, vaqt mintaqasi taxmin qilinmaydi.
+    """
+
+    return now.weekday() == 0 and any(day.get("is_today") and day_index(day.get("day")) == 6 for day in schedule)
+
+
+def _check_structure(schedule, unread):
+    """
+    Sayt belgilarini o'zgartirsa, xato ko'tariladi va saqlangan jadval qoladi: aks holda hamma darslar
+    «olib tashlandi» deb xabar qilinib, eslatmalar to'xtab qolardi.
+    """
+
+    lessons = [lesson for day in schedule for lesson in day["lessons"]]
+
+    if unread or (lessons and not any(parse_time(item["time"]) for item in lessons)) or any(
+        not item["title"] or (item["time"] and not parse_time(item["time"])) for item in lessons
+    ):
+        raise ValueError("1-sayt jadvalida darslar o'qilmadi — sahifa tuzilishi o'zgargan bo'lishi mumkin")
 
 
 # ==========================================
@@ -633,6 +672,32 @@ def _status_text(info, labels):
     return labels["st_planned"]
 
 
+TEACHER_RULE = 2   # ustoz ismini tanlash qoidasi o'zgarsa oshiriladi: eski yozuvlar «ustoz almashdi» bo'lib chiqmasin
+
+_LATIN = {
+    **dict(zip("абвгдезийклмнопрстуф", "abvgdeziyklmnoprstuf")),
+    "ё": "yo", "ж": "j", "х": "h", "x": "h", "ў": "o", "қ": "q", "ғ": "g", "ҳ": "h", "ц": "s", "ч": "ch", "ш": "sh",
+    "щ": "sh", "ъ": "", "ь": "", "ы": "i", "э": "e", "ю": "yu", "я": "ya", "ә": "a", "ө": "o", "ү": "u", "җ": "j",
+    "ң": "n", "һ": "h", "'": "",
+}
+
+
+def same_person(first, second):
+    """Ikki yozuv bitta ustozmi: «Sulton Ustoz» — «Sultonbek Ustoz», «Anvar Ahmad hazratlari» — «Анвар Ахмад»."""
+
+    def words(text):
+        text = re.sub(rf"\b{_HONORIFIC}\b|\bhazratlari\b|\bхазратлари\b", " ", _plain(text))
+        latin = "".join(_LATIN.get(char, char) for char in text)
+        return [word for word in re.findall(r"[^\W\d_]+", latin) if len(word) > 2]
+
+    ones, others = words(first), words(second)
+
+    if not ones or not others:   # «Ustoz A»: solishtirib bo'lmaydi, boshqa odam deyilmaydi
+        return True
+
+    return any(a.startswith(b[:5]) or b.startswith(a[:5]) for a in ones for b in others)
+
+
 def course_title(title, course):
     """Bir xil «Amaliy mashg‘ulot» sarlavhali turli fanlarni ajratadi."""
     course = (course or "").strip()
@@ -647,8 +712,10 @@ def course_title(title, course):
 def lesson_title_and_teacher(lesson):
     """
     Fan nomi va ustoz. 1-saytda ustoz ko'pincha fan nomining oxirida turadi
-    («Tajvid amaliy - Sultonbek Ustoz»): u ajratib olinadi va ustoz sifatida shu ism ko'rsatiladi.
-    Sarlavhada ism bo'lmasa — saytdagi «O'qituvchi» maydoni.
+    («Tajvid amaliy - Sultonbek Ustoz»): u ajratib olinadi. Sarlavha hamma guruhga bir xil yoziladi, «O'qituvchi»
+    maydoni esa talabaning O'Z ustozi (2026-12-31, ikki talaba hisobida ko'rildi: sarlavhada ikkalasida ham bir ism,
+    maydonda va amaliy darslar jurnalida har birining o'z ustozi). Shuning uchun ular boshqa-boshqa odam bo'lsa,
+    maydondagisi olinadi; bir odam bo'lsa — sarlavhadagi tanish yozilishi qoladi.
     """
 
     title = str(lesson.get("title") or "").strip()
@@ -658,7 +725,7 @@ def lesson_title_and_teacher(lesson):
         short, from_title = split_title_teacher(title)
 
         if from_title:
-            return short, from_title
+            return short, from_title if not teacher or same_person(from_title, teacher) else teacher
 
     return title, teacher
 

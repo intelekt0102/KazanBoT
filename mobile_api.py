@@ -35,7 +35,9 @@ import monitoring
 import portal
 import portal_http
 import push
-from schedule import TZ, course_title, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule
+from schedule import (
+    TEACHER_RULE, TZ, course_title, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule, shows_last_week,
+)
 from security import decrypt_text, encrypt_text
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,8 @@ BACKGROUND_MINUTES = 60       # dastur yopiq bo'lganda tekshirish oralig'i (kund
 BACKGROUND_HOURS = range(7, 23)
 ACTIVE_DAYS = 14              # shuncha kun ochilmagan dastur uchun fonda tekshirilmaydi
 RESULTS_MINUTES = 30
+REDISCOVER = timedelta(hours=24)  # rus platformasi: guruh va kalendar kuniga bir marta qayta topiladi
+DISCOVER_SECONDS = 30         # sayt shundan sekin bo'lsa, ma'lum kalendar bilan davom etiladi
 LOGIN_FAILS = 5
 LOGIN_FAILS_IP = 300          # universitet Wi-Fi'si va mobil operatorda yuzlab talaba bitta manzildan chiqadi
 LOGIN_WINDOW_MINUTES = 30
@@ -230,6 +234,7 @@ def _lesson(lesson, day, site):
         "title": title,
         "course": lesson.get("course") or "",
         "teacher": teacher or "",
+        "tv": TEACHER_RULE,
         "status": lesson.get("status") or "upcoming",
     }
 
@@ -306,7 +311,16 @@ async def fetch_uz(username, password, lang, extra):
         except portal.PortalAuthenticationError as error:
             raise WrongPassword from error
 
-    days = _week_days(parse_schedule(current), monday, "uz")
+    current = parse_schedule(current)
+
+    if shows_last_week(current, _now()):
+        # Sayt hali o'tgan haftada: bu haftaning darslari uning «keyingi hafta» sahifasida
+        if not following:
+            raise ApiError(503, "site_down")
+
+        current, following = parse_schedule(following), None
+
+    days = _week_days(current, monday, "uz")
 
     if following:
         try:
@@ -317,29 +331,42 @@ async def fetch_uz(username, password, lang, extra):
     return days, extra if name is None else {**extra, "name": name}
 
 
+def _group_info(info, now):
+    return {
+        "calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
+        "name": (info.get("full_name") or "")[:100], "link": info.get("schedule_url"), "found_at": now.isoformat(),
+    }
+
+
 async def fetch_ru(username, password, lang, extra):
     now = _now()
     monday = _monday(now.date())
 
-    # Eski kalendar ochiq qolsa ham talabani boshqa guruhga o‘tkazishlari mumkin.
+    # Kuniga bir marta guruh saytdan qayta topiladi: talaba boshqa guruhga o'tsa yoki guruhga yangi kalendar
+    # ochilsa, eskisi ochiq qolgan bo'lsa ham jadval yangisidan olinadi
     try:
-        checked = datetime.fromisoformat(extra.get("discovered_at") or "")
-        recent = timedelta(0) <= now - checked < timedelta(days=1)
+        age = now - datetime.fromisoformat(extra.get("found_at") or extra.get("discovered_at") or "")
     except (TypeError, ValueError):
-        recent = False
+        age = REDISCOVER
+    if extra.get("calendar_ids") and not timedelta(0) <= age < REDISCOVER:
+        try:
+            extra = _group_info(await asyncio.wait_for(moodle_portal.discover(username, password), DISCOVER_SECONDS), now)
+        except (moodle_portal.MoodleError, OSError) as error:   # HTTP xatosi va kutish vaqti ham OSError
+            # Kalendar ochiq: sayt ishlamasa yoki parol almashgan bo'lsa ham dars jadvali o'qilaveradi
+            logger.info("Dastur: guruh qayta tekshirilmadi: %s", type(error).__name__)
+            wait = REDISCOVER if isinstance(error, moodle_portal.MoodleAuthenticationError) else timedelta(hours=1)
+            extra = {**extra, "found_at": (now - REDISCOVER + wait).isoformat()}
 
     try:
-        discover = not recent or not extra.get("calendar_ids")
-        if not discover:
+        if extra.get("calendar_ids"):
             try:
                 events = await moodle_portal.fetch_events(extra["calendar_ids"], now)
             except moodle_portal.MoodleCalendarNotFound:
-                discover = True
+                extra = {}   # guruh kalendari almashgan: saytdan qayta topiladi
 
-        if discover:
+        if not extra.get("calendar_ids"):
             info, events = await moodle_portal.connect(username, password, now)
-            extra = {**extra, "calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
-                     "name": (info.get("full_name") or extra.get("name") or "")[:100], "discovered_at": now.isoformat()}
+            extra = _group_info(info, now)
     except moodle_portal.MoodleAuthenticationError as error:
         raise WrongPassword from error
 
@@ -388,11 +415,17 @@ def find_changes(old, new, now):
     """Bugundan boshlab, ikkala tekshiruvda ham KO'RILGAN kunlar solishtiriladi (qoidalar — changes.diff_day)."""
 
     result = []
+    monday = _monday(now.date())
+    # Universitet keyingi hafta darslarini keyinroq qo'yadi, undan oldin sahifa bo'sh (.ws-empty): jadval endi
+    # chiqqani «hamma darslar qo'shildi» degan o'zgarish emas
+    published = {
+        _monday(date.fromisoformat(key)) for key, item in old.items() if item["lessons"] or item.get("holiday") is not None
+    }
 
     for key in sorted(new):
         day = date.fromisoformat(key)
 
-        if day < now.date() or key not in old:
+        if day < now.date() or key not in old or (_monday(day) > monday and _monday(day) not in published):
             continue
 
         def view(item):
@@ -413,6 +446,12 @@ def find_changes(old, new, now):
             "removed": [brief(item) for item in diff["removed"]],
             "added": [brief(item) for item in diff["added"]],
             "moved": [{**brief(after), "from": before["time"]} for before, after in diff["moved"]],
+            # Shu vaqtdagi dars o'rniga boshqasi yoki shu darsga boshqa ustoz
+            "changed": [
+                {**brief(after), "from": before["title"]} if before["title"] != after["title"] else
+                {**brief(after), "from": before["teacher"], "teacher": after["teacher"]}
+                for before, after in diff["changed"]
+            ],
             "holiday": diff["holiday"],
         }))
 
@@ -556,6 +595,9 @@ def build_results(pages, today):
 
     def attempt(name, parser):
         try:
+            if pages.get(name) and BeautifulSoup(pages[name], "html.parser").select_one("#reg-form, input[type=password]"):
+                raise ValueError("kirish sahifasi")   # sessiya uzilgan: «natija yo'q» deb ko'rsatilmasin
+
             return parser(pages[name]) if pages.get(name) else None
         except Exception as error:
             logger.warning("Dastur: %s sahifasi o'qilmadi: %s", name, type(error).__name__)
@@ -938,7 +980,7 @@ async def save_login(user_id, site, username, password, lang, days, extra):
                     encrypted_password = EXCLUDED.encrypted_password, extra = EXCLUDED.extra, days = EXCLUDED.days,
                     fetched_at = NOW(), checked_at = NOW(), auth_error = FALSE
             """, user_id, site, login_hash, encrypt_text(username), encrypt_text(password),
-                json.dumps(extra), json.dumps(days, ensure_ascii=False))
+                json.dumps({**extra, "lang": lang}), json.dumps(days, ensure_ascii=False))
 
             # Pullik muddat hisob bilan yuradi: har bir sayt bo'yicha faqat HOZIR ulangan login pullik hisoblanadi
             premium = await conn.fetchval(
@@ -1047,7 +1089,10 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
             return
 
         old, monday = _json(row["days"]), _monday(_now().date()).isoformat()
-        found = find_changes(old, days, _now())
+        # Til almashganda fan va ustoz nomlari boshqa tilda keladi: bu jadval o'zgargani emas
+        same_lang = site == "ru" or _json(row["extra"]).get("lang", row["lang"]) == row["lang"]
+        extra = {**extra, "lang": row["lang"]}
+        found = find_changes(old, days, _now()) if same_lang else []
         # Keyingi hafta bu safar o'qilmagan bo'lsa, oldingi ko'rinishi saqlanadi
         days = {**{key: value for key, value in old.items() if key >= monday}, **days}
 
@@ -1065,7 +1110,7 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
                             user_id, day, json.dumps(data, ensure_ascii=False),
                         )
 
-        group_changed = _json(row["extra"]).get("group") != extra.get("group")
+        group_changed = any(_json(row["extra"]).get(key) != extra.get(key) for key in ("group", "link", "calendar_ids"))
         if updated and (found or group_changed or _plan(old) != _plan(days)):
             # Telefon xabarni o'zi ko'rsatadi va eslatmalarini yangi vaqtga ko'chiradi (so'ragan telefon javobdan biladi)
             await push.notify([user_id], urgent=bool(found), skip=(waiting or {}).get("phone"))
@@ -1079,6 +1124,15 @@ def _plan(days):
     return {key: [(lesson.get("time"), lesson.get("title"), lesson.get("course"), lesson.get("teacher"),
                    lesson.get("start"), lesson.get("end")) for lesson in day["lessons"]]
             for key, day in days.items() if key >= today and day["lessons"]}
+
+
+def _site_link(site, extra, lang):
+    """Darsga kirish sahifasi. Sayt manzili o'zgarsa, ilovani yangilamasdan shu yerdan almashadi."""
+
+    if site == "uz":
+        return f"{portal_http.BASE_URL}/{portal_http._lang(lang)}/profile/my-online-lessons"
+
+    return extra.get("link") or f"{moodle_portal.BASE_URL}/my/"
 
 
 def _combined_days(accounts, monday, lang):
@@ -1136,6 +1190,7 @@ async def build_state(user_id):
                 and account["checked_at"] > account["fetched_at"] else None
             ),
             "group": _json(account["extra"]).get("group", ""),
+            "link": _site_link(account["site"], _json(account["extra"]), user["lang"]),
         } for account in accounts],
         "days": [days[key] for key in sorted(days)],
         "changes": [
@@ -1219,13 +1274,26 @@ async def login(request):
             _digest(token), _digest(old),
         )
 
-    return web.json_response({"token": token, "state": await _state_for(user_id, _digest(token))})
+    return web.json_response({"token": token, "state": await _state_for(user_id, _digest(token), request)})
 
 
-async def _state_for(user_id, token_hash):
+def _legacy_changes(items):
+    """Eski ilova changed maydonini bilmaydi. Fan almashganda eski formatni saqlaymiz."""
+    for change in items:
+        for item in change.pop("changed", []):
+            if item.get("teacher"):
+                continue  # Eski ilovada ustoz yangilanadi, soxta bekor qilish chiqmasin.
+            change["removed"].append({"time": item["time"], "title": item["from"]})
+            change["added"].append({"time": item["time"], "title": item["title"]})
+    return [c for c in items if c["added"] or c["removed"] or c["moved"] or c.get("holiday") is not None]
+
+
+async def _state_for(user_id, token_hash, request):
     """Talaba holati; admin telefonida javob kutayotganlar soni ham."""
 
     result = await build_state(user_id)
+    if request.query.get("changes") != "2":
+        result["changes"] = _legacy_changes(result["changes"])
 
     if await database.pool.fetchval("SELECT TRUE FROM app_admins WHERE token_hash = $1", token_hash):
         row = await database.pool.fetchrow(f"""
@@ -1252,7 +1320,7 @@ async def state(request):
     else:
         pending = False
 
-    result = await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip()))
+    result = await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip()), request)
 
     return web.json_response({**result, "pending": True} if pending else result)
 
@@ -1351,7 +1419,7 @@ async def remove_site(request):
     if site == "uz":
         await database.pool.execute("DELETE FROM app_results WHERE user_id = $1", user_id)
 
-    return web.json_response(await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip())))
+    return web.json_response(await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip()), request))
 
 
 async def _messages(user_id):

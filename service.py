@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 import database
 import moodle_portal
 from portal import get_portal_schedule, PortalAuthenticationError
-from schedule import parse_schedule, parse_time, day_index, TZ
+from schedule import parse_schedule, parse_time, day_index, shows_last_week, TZ
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,7 @@ UNI2_LABEL = os.getenv("UNI2_LABEL", "do-kazankiu.ru")
 MOODLE_MAX_AGE_MINUTES = 60        # Google Calendar shundan eski bo'lsa qayta o'qiladi
 MOODLE_MIN_AGE_MINUTES = 10        # bundan tez-tez o'qilmaydi («Yangilash» tugmasidan tashqari)
 MOODLE_REDISCOVER = timedelta(hours=24)   # guruh/kalendar ID'si kuniga bir marta qayta tekshiriladi
+MOODLE_LOST = timedelta(hours=1)          # kalendar o'chirilgan bo'lsa, yangisi shuncha vaqtda bir qidiriladi
 NO_CACHE_AGE = 10 ** 9
 
 # Bir foydalanuvchi uchun bir vaqtda faqat bitta yangilash (tugma + eslatma to'qnashmasin)
@@ -35,6 +36,8 @@ _locks = {}
 # Birinchi sayt parolni qabul qilmadi, lekin ikkinchi sayt jadvali ko'rsatildi:
 # eslatmalar tizimi foydalanuvchiga xabar berishi uchun belgi qoldiriladi.
 _auth_failures = set()
+
+_searched = {}   # telegram_id -> o'chirilgan kalendar o'rniga yangisi oxirgi marta qidirilgan vaqt
 
 
 def _lock_for(telegram_id):
@@ -64,6 +67,12 @@ def _same_week(dt, now=None):
     now = now or datetime.now(TZ)
 
     return dt.astimezone(TZ).isocalendar()[:2] == now.isocalendar()[:2]
+
+
+def _covers_week(fetched_at, now):
+    """Kalendar ikki haftaga olinadi: o'tgan hafta o'qilgani ham shu haftaning darslarini to'liq ko'rsatadi."""
+
+    return _same_week(fetched_at, now) or _same_week(fetched_at, now - timedelta(days=7))
 
 
 def _age_minutes(fetched_at):
@@ -222,6 +231,11 @@ async def _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes):
 
         schedule = parse_schedule(page_html)
 
+        if shows_last_week(schedule, datetime.now(TZ)):
+            schedule = parse_schedule(await get_portal_schedule(
+                username=credentials["username"], password=credentials["password"], lang=lang, week=1
+            ))
+
         saved = await database.save_student_schedule(
             telegram_id, schedule, lang, fetched_at=started_at
         )
@@ -274,7 +288,9 @@ async def _refresh_moodle_events(telegram_id, account, now):
 
     calendar_ids = list(account.get("calendar_ids") or [])
 
-    if _needs_discovery(account, now):
+    async def discover():
+        nonlocal calendar_ids
+
         try:
             full = await database.get_moodle_account(telegram_id, with_credentials=True)
             info = await moodle_portal.discover(full["username"], full["password"])
@@ -298,12 +314,36 @@ async def _refresh_moodle_events(telegram_id, account, now):
             )
             await database.touch_moodle_discovery(telegram_id)
 
+            if isinstance(error, moodle_portal.MoodleAuthenticationError):
+                _searched[telegram_id] = now + timedelta(hours=23)   # parol xato: saytga har soatda urinilmaydi
+
             if not calendar_ids:
                 raise
 
+    searched = _needs_discovery(account, now)
+
+    if searched:
+        await discover()
+
     started_at = datetime.now(timezone.utc)
 
-    events = await moodle_portal.fetch_events(calendar_ids, now)
+    try:
+        events = await moodle_portal.fetch_events(calendar_ids, now)
+    except moodle_portal.MoodleCalendarNotFound:
+        # Universitet kalendarni almashtirgan: ertagacha kutmasdan saytdan yangisi topiladi
+        last = _searched.get(telegram_id)
+
+        if searched or (last and now - last < MOODLE_LOST):
+            raise
+
+        _searched[telegram_id] = now
+        old_ids = calendar_ids
+        await discover()
+
+        if calendar_ids == old_ids:
+            raise
+
+        events = await moodle_portal.fetch_events(calendar_ids, now)
 
     await database.save_moodle_events(
         telegram_id, moodle_portal.serialize_events(events), fetched_at=started_at
@@ -455,11 +495,11 @@ async def load_cached_schedule(telegram_id, lang="uz"):
     kiu_connected = await database.has_kiu_account(telegram_id)
     kiu = await _load_kiu_cached(telegram_id) if kiu_connected else None
 
-    # Birinchi universitet ulangan-u, keshi yo'q: yangilash kerak
-    if kiu_connected and kiu is None:
-        return None
-
     account = await database.get_moodle_account(telegram_id)
+
+    # Birinchi universitet ulangan-u, keshi yo'q: yangilash kerak
+    if kiu_connected and kiu is None and not account:
+        return None
 
     if not account:
         if kiu:
@@ -479,6 +519,17 @@ async def load_cached_schedule(telegram_id, lang="uz"):
         portal_url=account.get("schedule_url"),
     )
 
+    # 1-saytning shu haftalik jadvali yo'q (sayt ishlamayapti yoki paroli o'zgargan): 2-sayt eslatmalari to'xtamaydi.
+    # Yoshi «juda eski» — 1-sayt fonda qayta so'ralaveradi, uning darslari «olib tashlandi» deb hisoblanmaydi
+    if kiu_connected and cached_events and _covers_week(cached_events["fetched_at"], now) and not (kiu and kiu["same_week"]):
+        return {
+            "data": merge_schedules(None, moodle_days, label_sources=True),
+            "age_minutes": NO_CACHE_AGE,
+            "same_week": True,
+            "lang": lang,
+            "site_ages": {"kiu": NO_CACHE_AGE, "moodle": moodle_age},
+        }
+
     if kiu:
         return {
             "data": merge_schedules(kiu["data"], moodle_days, label_sources=True),
@@ -489,13 +540,13 @@ async def load_cached_schedule(telegram_id, lang="uz"):
             "site_ages": {"kiu": kiu["age_minutes"], "moodle": moodle_age},
         }
 
-    if not cached_events:
+    if not cached_events or kiu_connected:
         return None
 
     return {
         "data": moodle_days,
         "age_minutes": moodle_age,
-        "same_week": _same_week(cached_events["fetched_at"], now),
+        "same_week": _covers_week(cached_events["fetched_at"], now),
         "lang": "*",
         "site_ages": {"moodle": moodle_age},
     }
