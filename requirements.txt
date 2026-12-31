@@ -5,3 +5,4 @@ asyncpg==0.30.0
 cryptography==46.0.3
 tzdata
 python-dateutil==2.9.0.post0
+httpx[http2]==0.28.1

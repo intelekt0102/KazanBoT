@@ -7,6 +7,10 @@ bormaydi va bitta o'zgarish ikki marta ko'rsatilmaydi.
 
 Railway Variables: FIREBASE_KEY — Firebase «service account» JSON faylining to'liq matni. Bo'lmasa push yuborilmaydi,
 qolgan hammasi avvalgidek ishlaydi (ilova o'zi taxminan 30 daqiqada bir tekshiradi). Bu yerdagi xato hech narsani to'xtatmaydi.
+
+iPhone: xuddi shunday matnsiz xabar to'g'ridan-to'g'ri Apple (APNs) orqali ketadi. Railway Variables: APNS_KEY (.p8 faylining
+to'liq matni), APNS_KEY_ID, APNS_TEAM_ID; APNS_SANDBOX=1 — faqat Xcode'dan o'rnatilgan sinov ilovasi uchun. Ilova iPhone
+manzilini «ios:» bilan beradi. Android va iPhone bir-biriga bog'liq emas: birining kaliti bo'lmasa, ikkinchisi ishlayveradi.
 """
 
 import asyncio
@@ -18,7 +22,8 @@ import time
 
 import aiohttp
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import ec, padding
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 import database
 
@@ -30,14 +35,53 @@ SEND_URL = "https://fcm.googleapis.com/v1/projects/{project}/messages:send"
 TTL = "86400s"                # telefon o'chiq bo'lsa, xabar bir kun kutadi
 PARALLEL = 10
 
+APPLE = "ios:"
+APPLE_TOPIC = os.getenv("APNS_TOPIC", "uz.kazanschedule.app")
+APPLE_TOKEN_SECONDS = 50 * 60   # Apple imzoni 20 daqiqadan tez-tez almashtirmaslikni, 1 soatdan eskirtirmaslikni talab qiladi
+
 _tasks = set()
 _access = {"token": None, "until": 0}
 _key = None
+_apple = None
+_apple_access = {"token": None, "at": 0}
 
 
 def load_key():
     """Kalitni o'qiydi. Qaytaradi: True — push yoqilgan. Xatoda kalitning o'zi jurnalga yozilmaydi."""
 
+    apple = _load_apple()
+
+    return _load_firebase() or apple
+
+
+def _load_apple():
+    global _apple
+    _apple = None
+    values = [(os.getenv(name) or "").strip() for name in ("APNS_KEY", "APNS_KEY_ID", "APNS_TEAM_ID")]
+
+    if not any(values):
+        return False
+
+    try:
+        if not all(values):
+            raise ValueError("APNS_KEY, APNS_KEY_ID va APNS_TEAM_ID uchalasi kerak")
+
+        private = serialization.load_pem_private_key(values[0].replace("\\n", "\n").encode(), None)
+
+        if not isinstance(private, ec.EllipticCurvePrivateKey):
+            raise ValueError("bu .p8 kalit emas")
+
+        host = "api.sandbox.push.apple.com" if os.getenv("APNS_SANDBOX") == "1" else "api.push.apple.com"
+        _apple = {"private": private, "kid": values[1], "team": values[2], "url": f"https://{host}/3/device/"}
+        _apple_access.update(token=None, at=0)
+    except Exception as error:
+        logger.error("Apple push kaliti noto'g'ri (%s): iPhone'larga push o'chiq.", type(error).__name__)
+        return False
+
+    return True
+
+
+def _load_firebase():
     global _key
     _key = None
     raw = (os.getenv("FIREBASE_KEY") or "").strip()
@@ -59,7 +103,7 @@ def load_key():
 
 
 def enabled():
-    return _key is not None
+    return _key is not None or _apple is not None
 
 
 def _b64(data):
@@ -146,7 +190,92 @@ async def _send_one(session, slots, target, urgent):
     return False
 
 
+def _apple_bearer(fresh=False):
+    now = int(time.time())
+
+    if fresh or not _apple_access["token"] or now - _apple_access["at"] > APPLE_TOKEN_SECONDS:
+        body = b".".join(_b64(json.dumps(part).encode()) for part in (
+            {"alg": "ES256", "kid": _apple["kid"]}, {"iss": _apple["team"], "iat": now},
+        ))
+        r, s = decode_dss_signature(_apple["private"].sign(body, ec.ECDSA(hashes.SHA256())))
+        token = body + b"." + _b64(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+        _apple_access.update(token=token.decode(), at=now)
+
+    return _apple_access["token"]
+
+
+async def _send_apple(client, slots, target):
+    status = reason = None
+
+    async with slots:
+        for attempt in range(3):
+            response = await client.post(
+                _apple["url"] + target.removeprefix(APPLE),
+                json={"aps": {"content-available": 1}, "kind": "sync"},
+                # Matnsiz xabar uchun Apple faqat 5-darajani qabul qiladi
+                headers={"authorization": f"bearer {_apple_bearer(reason == 'ExpiredProviderToken')}",
+                         "apns-topic": APPLE_TOPIC, "apns-push-type": "background", "apns-priority": "5",
+                         "apns-expiration": str(int(time.time()) + 86400), "apns-collapse-id": "sync"},
+            )
+            status = response.status_code
+
+            if status == 200:
+                return True
+
+            try:
+                reason = response.json().get("reason")
+            except ValueError:
+                reason = None
+
+            if status == 410:
+                # Ilova o'chirilgan. BadDeviceToken'da o'chirilmaydi: u server sozlamasi (sandbox) xatosidan ham chiqadi
+                await database.pool.execute("UPDATE app_tokens SET push_token = NULL WHERE push_token = $1", target)
+                return False
+
+            if reason != "ExpiredProviderToken" and status != 429 and status < 500:
+                break
+
+            if attempt < 2 and reason != "ExpiredProviderToken":
+                await asyncio.sleep(2 * (attempt + 1))
+
+    logger.warning("iPhone push yuborilmadi: javob %s %s", status, reason)
+    return False
+
+
+async def _deliver_apple(targets):
+    try:
+        import httpx   # HTTP/2: Apple boshqasini qabul qilmaydi
+
+        async with httpx.AsyncClient(http2=True, timeout=20) as client:
+            slots = asyncio.Semaphore(PARALLEL)
+            done = await asyncio.gather(*(_send_apple(client, slots, target) for target in targets), return_exceptions=True)
+
+        failed = [result for result in done if isinstance(result, Exception)]
+
+        if failed:
+            logger.warning("iPhone push yuborilmadi: %s (%s ta)", type(failed[0]).__name__, len(failed))
+
+        return sum(result is True for result in done)
+    except Exception as error:
+        logger.warning("iPhone push yuborilmadi: %s", type(error).__name__)
+        return 0
+
+
 async def deliver(targets, urgent):
+    apple = [target for target in targets if target.startswith(APPLE)]
+    google = [target for target in targets if not target.startswith(APPLE)]
+
+    return sum(await asyncio.gather(
+        _deliver_google(google, urgent) if google and _key else _nothing(),
+        _deliver_apple(apple) if apple and _apple else _nothing(),
+    ))
+
+
+async def _nothing():
+    return 0
+
+
+async def _deliver_google(targets, urgent):
     try:
         timeout = aiohttp.ClientTimeout(total=20)
 
