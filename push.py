@@ -90,6 +90,30 @@ async def _bearer(session, fresh=False):
     return _access["token"]
 
 
+def _invalid_token(status, text):
+    """Only a token-specific FCM response should remove a device."""
+    if status not in (400, 404):
+        return False
+    try:
+        error = json.loads(text)["error"]
+        details = error["details"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    if not isinstance(details, list):
+        return False
+    for detail in details:
+        if not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.firebase.fcm.v1.FcmError":
+            continue
+        code = detail.get("errorCode")
+        if status == 404 and code == "UNREGISTERED":
+            return True
+        if status == 400 and code == "INVALID_ARGUMENT":
+            message = str(error.get("message", "")).lower()
+            if "registration token" in message and "not a valid" in message:
+                return True
+    return False
+
+
 async def _send_one(session, slots, target, urgent):
     message = {"message": {
         "token": target,
@@ -107,9 +131,7 @@ async def _send_one(session, slots, target, urgent):
             if status == 200:
                 return True
 
-            if status == 404 or "UNREGISTERED" in text or "SENDER_ID_MISMATCH" in text or (
-                status == 400 and "registration token" in text
-            ):
+            if _invalid_token(status, text):
                 # Ilova o'chirilgan yoki token eskirgan
                 await database.pool.execute("UPDATE app_tokens SET push_token = NULL WHERE push_token = $1", target)
                 return False
@@ -117,7 +139,8 @@ async def _send_one(session, slots, target, urgent):
             if status not in (401, 429) and status < 500:
                 break
 
-            await asyncio.sleep(2 * (attempt + 1))
+            if attempt < 2:
+                await asyncio.sleep(2 * (attempt + 1))
 
     logger.warning("Push yuborilmadi: javob %s", status)
     return False
