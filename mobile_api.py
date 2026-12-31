@@ -971,7 +971,7 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
 
     async with _lock((user_id, site)):
         row = await database.pool.fetchrow(
-            "SELECT a.*, u.lang FROM app_accounts a JOIN app_users u ON u.id = a.user_id WHERE user_id = $1 AND site = $2",
+            "SELECT a.*, a.xmin::text AS row_version, u.lang FROM app_accounts a JOIN app_users u ON u.id = a.user_id WHERE user_id = $1 AND site = $2",
             user_id, site,
         )
 
@@ -988,13 +988,15 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
             )
         except WrongPassword:
             await database.pool.execute(
-                "UPDATE app_accounts SET auth_error = TRUE, checked_at = NOW() WHERE user_id = $1 AND site = $2",
-                user_id, site,
+                "UPDATE app_accounts SET auth_error = TRUE, checked_at = NOW() WHERE user_id = $1 AND site = $2 "
+                "AND login_hash = $3 AND xmin::text = $4",
+                user_id, site, row["login_hash"], row["row_version"],
             )
             return
         except ApiError:
             await database.pool.execute(
-                "UPDATE app_accounts SET checked_at = NOW() WHERE user_id = $1 AND site = $2", user_id, site
+                "UPDATE app_accounts SET checked_at = NOW() WHERE user_id = $1 AND site = $2 "
+                "AND login_hash = $3 AND xmin::text = $4", user_id, site, row["login_hash"], row["row_version"]
             )
             return
 
@@ -1007,8 +1009,8 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
             async with conn.transaction():
                 updated = await conn.fetchval("""
                     UPDATE app_accounts SET days = $3::jsonb, extra = $4::jsonb, fetched_at = NOW(), checked_at = NOW()
-                    WHERE user_id = $1 AND site = $2 AND login_hash = $5 RETURNING TRUE
-                """, user_id, site, json.dumps(days, ensure_ascii=False), json.dumps(extra), row["login_hash"])
+                    WHERE user_id = $1 AND site = $2 AND login_hash = $5 AND xmin::text = $6 RETURNING TRUE
+                """, user_id, site, json.dumps(days, ensure_ascii=False), json.dumps(extra), row["login_hash"], row["row_version"])
 
                 if updated:   # shu orada hisob o'chirilgan bo'lishi mumkin
                     for day, data in found:

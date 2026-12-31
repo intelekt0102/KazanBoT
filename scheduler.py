@@ -1,4 +1,6 @@
 import math
+from contextlib import asynccontextmanager
+from uuid import uuid4
 import asyncio
 import urllib.parse
 import logging
@@ -347,6 +349,36 @@ async def send_digest(bot, telegram_id, lang, schedule, now):
     return True
 
 
+@asynccontextmanager
+async def _delivery(telegram_id, kind, keys, delivery_id):
+    """Only cache successful sends. A crashed worker loses its lease after 3 minutes."""
+    try:
+        async with asyncio.timeout(120):
+            yield
+    except (Exception, asyncio.CancelledError) as error:
+        for key in keys:
+            try:
+                await database.release_notification(telegram_id, kind, key, delivery_id)
+            except Exception:
+                logger.exception("Bandlikni yechib bo‘lmadi, muddat tugaganda qayta uriniladi")
+        if isinstance(error, (asyncio.CancelledError, TelegramForbiddenError)):
+            raise
+        logger.exception("Xabar yuborilmadi: %s (%s)", telegram_id, kind)
+    else:
+        _done.update((telegram_id, "start", key) if kind == "start" else (telegram_id, key)
+                     for key in keys)
+        # A successful send must never be released as an unsuccessful attempt.
+        for attempt in range(3):
+            try:
+                await database.finish_delivery(telegram_id, kind, keys, delivery_id)
+                break
+            except Exception:
+                if attempt == 2:
+                    logger.exception("Yuborilgan xabar bazada tasdiqlanmadi: %s", telegram_id)
+                else:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+
+
 async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minutes, skip_started=False):
     """
     Vaqti kelgan eslatmalarni yuboradi. Takror yuborilmaydi (xotira + baza belgisi).
@@ -362,25 +394,13 @@ async def send_due_reminders(bot, telegram_id, lang, schedule, now, remind_minut
         if marker in _done:
             continue
 
+        delivery_id = uuid4()
         claimed = await database.claim_lesson_batch(
-            telegram_id, "lesson", {item["key"]: _legacy_key(item, "lesson")}
+            telegram_id, "lesson", {item["key"]: _legacy_key(item, "lesson")}, delivery_id
         )
-        _done.add(marker)
-        if not claimed:
-            continue
-
-        try:
-            await send_reminder(bot, telegram_id, lang, item)
-
-        except (TelegramForbiddenError, asyncio.CancelledError):
-            raise
-
-        except Exception:
-            logger.exception("Eslatma yuborilmadi: %s", telegram_id)
-            await database.release_notification(
-                telegram_id, "lesson", item["key"]
-            )
-            _done.discard(marker)
+        if claimed:
+            async with _delivery(telegram_id, "lesson", [item["key"]], delivery_id):
+                await send_reminder(bot, telegram_id, lang, item)
 
 
 # ==========================================
@@ -488,45 +508,35 @@ async def send_started_lessons(bot, telegram_id, lang, cached_schedule, now):
 
     by_key = {item["key"]: item for item in started}
     keys = {key: _legacy_key(item, "start") for key, item in by_key.items()}
-    acquired = await database.claim_lesson_batch(telegram_id, "start", keys)
-    _done.update((telegram_id, "start", key) for key in keys)
+    delivery_id = uuid4()
+    acquired = await database.claim_lesson_batch(telegram_id, "start", keys, delivery_id)
     claimed = [item for key, item in by_key.items() if key in acquired]
 
     if not claimed:
         return schedule
 
-    texts = _texts(lang)
-    lessons = [item["lesson"] for item in claimed]
+    async with _delivery(telegram_id, "start", acquired, delivery_id):
+        texts = _texts(lang)
+        lessons = [item["lesson"] for item in claimed]
 
-    # Dars vaqtidan oldin saytda allaqachon ochilganlar
-    opened = [item for item in claimed if _site_open.get((telegram_id, item["key"]))]
+        # Dars vaqtidan oldin saytda allaqachon ochilganlar
+        opened = [item for item in claimed if _site_open.get((telegram_id, item["key"]))]
 
-    parts = [texts["started_title"]]
-    parts.extend(format_lesson(lesson, lang) for lesson in lessons)
+        parts = [texts["started_title"]]
+        parts.extend(format_lesson(lesson, lang) for lesson in lessons)
 
-    if opened and len(opened) == len(claimed):
-        parts.append(texts["started_site_open"])
+        if opened and len(opened) == len(claimed):
+            parts.append(texts["started_site_open"])
 
-    elif opened:
-        titles = ", ".join(
-            escape(lesson_title_and_teacher(item["lesson"])[0] or "") for item in opened
-        )
-        parts.append(texts["started_site_open_some"].format(titles=titles))
+        elif opened:
+            titles = ", ".join(
+                escape(lesson_title_and_teacher(item["lesson"])[0] or "") for item in opened
+            )
+            parts.append(texts["started_site_open_some"].format(titles=titles))
 
-    try:
         pages = message_pages(parts)
         for i, page in enumerate(pages):
             await _send(bot, telegram_id, page, _sites_keyboard(lessons, lang) if i == len(pages)-1 else None)
-
-    except (TelegramForbiddenError, asyncio.CancelledError):
-        raise
-
-    except Exception:
-        logger.exception("«Dars boshlandi» xabari yuborilmadi: %s", telegram_id)
-
-        for item in claimed:
-            await database.release_notification(telegram_id, "start", item["key"])
-            _done.discard((telegram_id, "start", item["key"]))
 
     return schedule
 
@@ -810,22 +820,10 @@ async def process_user(bot, target, now, lead=1):
     refreshing = _jobs.get((telegram_id, "refresh"))
 
     if digest_pending and not (refreshing and now - refreshing[1] < DIGEST_WAIT):
-        acquired = await database.claim_notification(telegram_id, "digest", digest_key)
-        _done.add((telegram_id, digest_key))
-
-        if acquired:
-            try:
+        delivery_id = uuid4()
+        if await database.claim_notification(telegram_id, "digest", digest_key, delivery_id):
+            async with _delivery(telegram_id, "digest", [digest_key], delivery_id):
                 await send_digest(bot, telegram_id, lang, schedule, now)
-
-            except (TelegramForbiddenError, asyncio.CancelledError):
-                raise
-
-            except Exception:
-                logger.exception("Ertalabki jadval yuborilmadi: %s", telegram_id)
-                await database.release_notification(
-                    telegram_id, "digest", digest_key
-                )
-                _done.discard((telegram_id, digest_key))
 
     # 2. Til hali almashtirilmagan jadval bo'yicha eslatma (yuqorida yuborilmagan)
     if wants_reminders and not cached_ok and not refreshing:

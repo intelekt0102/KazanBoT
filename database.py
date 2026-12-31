@@ -90,6 +90,13 @@ async def connect_db():
             )
         """)
 
+        # Existing rows are delivered. Only unfinished deliveries have a lease.
+        await conn.execute("""
+            ALTER TABLE sent_notifications
+                ADD COLUMN IF NOT EXISTS delivery_id UUID,
+                ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ
+        """)
+
         # --- Ikkinchi universitet (do-kazankiu.ru, Moodle + Google Calendar) ---
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS moodle_accounts (
@@ -297,14 +304,14 @@ async def accept_terms(telegram_id):
         """, telegram_id)
 
 
-async def grant_access(telegram_id, until, period):
+async def grant_access(telegram_id, until, period, *, replace_lifetime=False):
     """
     Admin tasdiqladi yoki muddatni uzaytirdi: until=None — umrbod.
     Qaytgan foydalanuvchi (left_reason bor) bo'lsa — eslatma sozlamalari standart holatga qaytadi.
     """
 
     async with pool.acquire() as conn:
-        await conn.execute("""
+        return await conn.fetchval("""
             UPDATE users
             SET status = 'approved',
                 access_until = $2,
@@ -320,8 +327,12 @@ async def grant_access(telegram_id, until, period):
                 left_at = NULL,
                 left_reason = NULL,
                 updated_at = NOW()
-            WHERE telegram_id = $1
-        """, telegram_id, until, period)
+            WHERE telegram_id = $1 AND (
+                CASE WHEN $4::boolean THEN status = 'approved' AND access_until IS NULL
+                     ELSE $2::timestamptz IS NULL OR status <> 'approved' OR access_until IS NOT NULL END
+            )
+            RETURNING TRUE
+        """, telegram_id, until, period, replace_lifetime)
 
 
 class AccessChanged(Exception):
@@ -803,25 +814,38 @@ async def get_notification_targets():
         """)
 
 
-async def claim_lesson_batch(telegram_id, kind, keys):
+async def claim_lesson_batch(telegram_id, kind, keys, delivery_id):
     """Yangi va eski kalit juftliklari. Bitta xabardagi darslarni atomar band qilamiz."""
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            INSERT INTO sent_notifications (telegram_id, kind, key)
-            SELECT $1, $2, item.new_key
+            INSERT INTO sent_notifications (telegram_id, kind, key, delivery_id, lease_until)
+            SELECT $1, $2, item.new_key, $5, NOW() + INTERVAL '3 minutes'
             FROM unnest($3::text[], $4::text[]) AS item(new_key, old_key)
             WHERE NOT EXISTS (
                 SELECT 1 FROM sent_notifications old
                 WHERE old.telegram_id = $1 AND old.kind = $2 AND old.key = item.old_key
+                    AND (old.lease_until IS NULL OR old.lease_until > NOW())
             )
-            ON CONFLICT DO NOTHING
+            ON CONFLICT (telegram_id, kind, key) DO UPDATE
+            SET delivery_id = EXCLUDED.delivery_id, lease_until = EXCLUDED.lease_until, sent_at = NOW()
+            WHERE sent_notifications.lease_until <= NOW()
             RETURNING key
-        """, telegram_id, kind, list(keys), list(keys.values()))
+        """, telegram_id, kind, list(keys), list(keys.values()), delivery_id)
     return {row["key"] for row in rows}
 
 
-async def claim_notification(telegram_id, kind, key):
+async def finish_delivery(telegram_id, kind, keys, delivery_id):
+    await pool.execute("""
+        UPDATE sent_notifications SET delivery_id = NULL, lease_until = NULL, sent_at = NOW()
+        WHERE telegram_id = $1 AND kind = $2 AND key = ANY($3::text[]) AND delivery_id = $4
+    """, telegram_id, kind, list(keys), delivery_id)
+
+
+async def claim_notification(telegram_id, kind, key, delivery_id=None):
     """True qaytarsa — bu xabar hali yuborilmagan va endi bizniki."""
+
+    if delivery_id is not None:
+        return bool(await claim_lesson_batch(telegram_id, kind, {key: key}, delivery_id))
 
     async with pool.acquire() as conn:
         result = await conn.execute("""
@@ -833,14 +857,15 @@ async def claim_notification(telegram_id, kind, key):
     return result.endswith(" 1")
 
 
-async def release_notification(telegram_id, kind, key):
+async def release_notification(telegram_id, kind, key, delivery_id=None):
     """Yuborish muvaffaqiyatsiz bo'lsa, keyingi urinish uchun belgini olib tashlaydi."""
 
     async with pool.acquire() as conn:
         await conn.execute("""
             DELETE FROM sent_notifications
             WHERE telegram_id = $1 AND kind = $2 AND key = $3
-        """, telegram_id, kind, key)
+                AND delivery_id IS NOT DISTINCT FROM $4::uuid
+        """, telegram_id, kind, key, delivery_id)
 
 
 async def save_support_link(chat_id, message_id, peer_id):

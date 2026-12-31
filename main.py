@@ -1231,6 +1231,9 @@ async def grant_access_handler(callback: CallbackQuery):
 
     parts = callback.data.split(":")
 
+    confirmed = len(parts) == 4 and parts[-1] == "replace-life"
+    if confirmed:
+        parts.pop()
     if len(parts) != 3 or not parts[1].lstrip("-").isdigit() or not access.is_period(parts[2]):
         await safe_answer(callback)
         return
@@ -1250,7 +1253,17 @@ async def grant_access_handler(callback: CallbackQuery):
     until = access.compute_until(period, now, user.get("access_until") if active else None)
 
     stored = access.WEEK if period == TRIAL_PERIOD and user.get("connected_at") else period
-    await database.grant_access(telegram_id, until, stored)
+    if active and user.get("access_until") is None and until is not None and not confirmed:
+        await safe_answer(callback, "Umrbod obunani qisqartirish uchun alohida tasdiq kerak.", show_alert=True)
+        await callback.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"Umrbod o‘rniga {access.period_label(period)} — tasdiqlash",
+                                  callback_data=f"grant:{telegram_id}:{period}:replace-life")],
+            [InlineKeyboardButton(text="Bekor qilish", callback_data=f"approve:{telegram_id}")],
+        ]))
+        return
+    if not await database.grant_access(telegram_id, until, stored, replace_lifetime=confirmed):
+        await safe_answer(callback, "Obuna holati o‘zgardi. Qayta tekshiring.", show_alert=True)
+        return
     await share_term(telegram_id)
     await safe_answer(callback, "Saqlandi.")
 

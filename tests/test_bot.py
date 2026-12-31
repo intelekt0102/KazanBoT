@@ -161,6 +161,7 @@ END:VCALENDAR"""
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.finish = self.enterContext(patch.object(database, "finish_delivery"))
         for name in (
             "_done",
             "_marks_checked",
