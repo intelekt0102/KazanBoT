@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 import database
 import moodle_portal
 from portal import get_portal_schedule, PortalAuthenticationError
-from schedule import parse_schedule, parse_time, day_index, TZ
+from schedule import parse_schedule, parse_time, day_index, shows_last_week, TZ
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +230,11 @@ async def _kiu_schedule(telegram_id, lang, force_refresh, max_age_minutes):
         )
 
         schedule = parse_schedule(page_html)
+
+        if shows_last_week(schedule, datetime.now(TZ)):
+            schedule = parse_schedule(await get_portal_schedule(
+                username=credentials["username"], password=credentials["password"], lang=lang, week=1
+            ))
 
         saved = await database.save_student_schedule(
             telegram_id, schedule, lang, fetched_at=started_at

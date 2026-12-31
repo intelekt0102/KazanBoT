@@ -35,7 +35,7 @@ import monitoring
 import portal
 import portal_http
 import push
-from schedule import TZ, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule
+from schedule import TZ, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule, shows_last_week
 from security import decrypt_text, encrypt_text
 
 logger = logging.getLogger(__name__)
@@ -308,7 +308,16 @@ async def fetch_uz(username, password, lang, extra):
         except portal.PortalAuthenticationError as error:
             raise WrongPassword from error
 
-    days = _week_days(parse_schedule(current), monday, "uz")
+    current = parse_schedule(current)
+
+    if shows_last_week(current, _now()):
+        # Sayt hali o'tgan haftada: bu haftaning darslari uning «keyingi hafta» sahifasida
+        if not following:
+            raise ApiError(503, "site_down")
+
+        current, following = parse_schedule(following), None
+
+    days = _week_days(current, monday, "uz")
 
     if following:
         try:
@@ -399,11 +408,17 @@ def find_changes(old, new, now):
     """Bugundan boshlab, ikkala tekshiruvda ham KO'RILGAN kunlar solishtiriladi (qoidalar — changes.diff_day)."""
 
     result = []
+    monday = _monday(now.date())
+    # Universitet keyingi hafta darslarini keyinroq qo'yadi, undan oldin sahifa bo'sh (.ws-empty): jadval endi
+    # chiqqani «hamma darslar qo'shildi» degan o'zgarish emas
+    published = {
+        _monday(date.fromisoformat(key)) for key, item in old.items() if item["lessons"] or item.get("holiday") is not None
+    }
 
     for key in sorted(new):
         day = date.fromisoformat(key)
 
-        if day < now.date() or key not in old:
+        if day < now.date() or key not in old or (_monday(day) > monday and _monday(day) not in published):
             continue
 
         def view(item):

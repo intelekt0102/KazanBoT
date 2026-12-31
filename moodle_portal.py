@@ -1129,9 +1129,13 @@ def fetch_events_sync(calendar_ids, now=None):
     if errors and (temporary or len(errors) == len(lessons_ids)):
         raise (temporary or errors)[0]
 
-    events.sort(key=lambda item: item["start"])
+    # Ikki guruh kalendarida bitta umumiy dars (yoki bayram) turgan bo'lsa, u bir marta ko'rsatiladi
+    unique = {}
 
-    return events
+    for item in events:
+        unique.setdefault((item["start"], item["end"], item["title"], item["teacher"]), item)
+
+    return sorted(unique.values(), key=lambda item: item["start"])
 
 
 async def discover(username, password):

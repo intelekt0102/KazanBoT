@@ -9,10 +9,11 @@ from unittest.mock import AsyncMock, patch
 import changes
 import database
 import mobile_api as api
+import monitoring
 import moodle_portal as moodle
 import portal_http
 import service
-from schedule import TZ, day_index, parse_schedule
+from schedule import TZ, day_index, parse_schedule, split_title_teacher
 
 NOW = datetime(2027, 1, 11, 10, 0, tzinfo=TZ)   # dushanba
 DAYS = ("Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba")
@@ -215,6 +216,78 @@ class DiffTests(unittest.TestCase):
     def test_two_lessons_at_one_time_stay_separate(self):
         found = self.diff([("17:30", "A", ""), ("17:30", "B", "")], [("17:30", "C", ""), ("17:30", "D", "")])
         self.assertEqual((len(found["removed"]), len(found["added"]), found["changed"]), (2, 2, []))
+
+
+def real_week(days, today=None):
+    """uz.do-kazankiu.ru sahifasining 2026-12-31 da ko'rilgan tuzilishi (nomlar o'zgartirilgan): darsda ID yo'q."""
+    blocks = []
+    for index, name in enumerate(DAYS):
+        mark = '<span class="ws-today-badge">bugun</span>' if index == today else ""
+        lessons = "".join(f'''<div class="ws-lesson ws-lesson-past"> <div class="ws-time">{time}</div> <div class="ws-title">{title}</div>
+            <div class="ws-course">Aqiyda</div> <div class="ws-teacher"><i class="bx bx-user"></i> Ustoz A</div>
+            <span class="ws-badge ws-badge-past">Dars o'tib ketgan</span> </div>''' for time, title in days.get(index, ()))
+        blocks.append(f'''<div class="ws-day{" ws-day-today" if index == today else ""}{"" if lessons else " ws-day-empty"}">
+            <div class="ws-day-name"> {name} {mark} </div> {lessons or '<div class="ws-no-lesson">Dars yo\'q</div>'} </div>''')
+    return '<div class="weekly-schedule"> <div class="ws-head"></div> <div class="ws-grid">' + "".join(blocks) + "</div> </div>"
+
+
+EMPTY_WEEK = """<div class="weekly-schedule"> <div class="ws-head"></div> <div class="ws-empty"> <i class="bx bx-calendar-x"></i>
+    <p>Bu haftaga rejalashtirilgan onlayn dars yo'q.</p> </div> </div>"""
+
+
+class RealSiteTests(unittest.TestCase):
+    """2026-12-31 da saytlarning o'zida ko'rilgan holatlar."""
+
+    monday = datetime(2027, 1, 11, 0, 30, tzinfo=TZ)
+
+    def fetch_uz(self, current, following, now):
+        with patch.object(api.portal, "site_is_down", lambda: False), patch.object(api, "_now", lambda: now), \
+                patch.object(api, "_fetch_kiu_sync", lambda *a: (current, following, None)):
+            return run(api.fetch_uz("u", "p", "uz", {"name": "A"}))[0]
+
+    def test_site_still_in_last_week_on_monday_night(self):
+        last, new = real_week({6: [("10:00", "Eski")]}, today=6), real_week({0: [("17:30", "Yangi")]})
+        days = self.fetch_uz(last, new, self.monday)
+        self.assertEqual([lesson["title"] for day in days.values() for lesson in day["lessons"]], ["Yangi"])
+        self.assertEqual(days["2027-01-11"]["lessons"][0]["time"], "17:30")
+        with self.assertRaises(api.ApiError):
+            self.fetch_uz(last, None, self.monday)
+        # Sayt ham dushanbada yoki bugun yakshanba: hech narsa surilmaydi
+        self.assertIn("Yangi", str(self.fetch_uz(real_week({0: [("17:30", "Yangi")]}, today=0), None, self.monday)))
+        self.assertIn("Eski", str(self.fetch_uz(last, None, self.monday - timedelta(hours=3))))
+
+    def test_next_week_published_later_is_not_a_change(self):
+        now = datetime(2027, 1, 7, 12, 0, tzinfo=TZ)
+        week = real_week({3: [("17:30", "Fiqh")]}, today=3)
+        before = self.fetch_uz(week, EMPTY_WEEK, now)
+        after = self.fetch_uz(week, real_week({0: [("18:45", "Aqiyda")], 2: [("20:00", "Tafsir")]}), now)
+        self.assertEqual(api.find_changes(before, after, now), [])
+        # Chiqqan jadvaldagi keyingi o'zgarish va shu haftaga qo'shilgan dars xabar qilinadi
+        moved = self.fetch_uz(real_week({3: [("17:30", "Fiqh")], 4: [("17:30", "Hadis")]}, today=3), real_week({0: [("19:00", "Aqiyda")]}), now)
+        found = api.find_changes(after, moved, now)
+        self.assertEqual([f"{day:%d}" for day, _ in found], ["08", "11", "13"])
+
+    def test_same_lesson_in_two_group_calendars(self):
+        answers = [ics(FIQH), ics(("UID:boshqa", *FIQH[1:]), ("UID:2", "SUMMARY:Сира", *FIQH[2:]))]
+        with patch.object(moodle, "_open", lambda *a, **k: answers.pop(0)):
+            events = moodle.fetch_events_sync(["a@group.calendar.google.com", "b@group.calendar.google.com"], NOW)
+        self.assertEqual([event["title"] for event in events], ["Фикх", "Сира"])
+
+    def test_real_titles(self):
+        for title, name, teacher in (("Aqiyda amaliy - Falonchi Ustoz", "Aqiyda amaliy", "Falonchi Ustoz"),
+                                     ("Tajvid savol javob darsi - Falonchi hazratlari ", "Tajvid savol javob darsi", "Falonchi hazratlari"),
+                                     ("Tafsir - savol javob darsi", "Tafsir - savol javob darsi", ""),
+                                     ("Русский язык - практический", "Русский язык - практический", ""),
+                                     ("Исламское вероучение (акыйда), Иванов  Иван Иванович", "Исламское вероучение (акыйда)", "Иванов Иван Иванович"),
+                                     ("История (тарих ат-ташри), Иванов Иван", "История (тарих ат-ташри)", "Иванов Иван")):
+            self.assertEqual(split_title_teacher(title), (name, teacher))
+
+    def test_student_without_practical_lessons(self):
+        report = monitoring.parse_report('<div class="pl-period"><a>Joriy semestr</a></div><p class="pl-legend">x</p>')
+        self.assertEqual((report.subjects, report.stats, report.passed), ([], {}, None))
+        self.assertIn(monitoring.LABELS["uz"]["none"], monitoring.report_pages(report, "uz", False)[0])
+        with self.assertRaises(ValueError):
+            monitoring.parse_report("<p>boshqa sahifa</p>")
 
 
 class IndependentSitesTests(unittest.IsolatedAsyncioTestCase):

@@ -383,6 +383,15 @@ def parse_schedule(page_html):
     return schedule
 
 
+def shows_last_week(schedule, now):
+    """
+    Dushanba kechasi sayt hali yakshanbada bo'lishi mumkin (serveri Moskva vaqtida, 2 soat orqada): «joriy hafta»
+    sahifasi o'tgan haftaniki. Saytning o'z «bugun» belgisidan bilinadi, vaqt mintaqasi taxmin qilinmaydi.
+    """
+
+    return now.weekday() == 0 and any(day.get("is_today") and day_index(day.get("day")) == 6 for day in schedule)
+
+
 def _check_structure(schedule, unread):
     """
     Sayt belgilarini o'zgartirsa, xato ko'tariladi va saqlangan jadval qoladi: aks holda hamma darslar
