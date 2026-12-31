@@ -949,9 +949,15 @@ async def refresh_open(user_id, site, phone):
         if waiting["phone"] != phone:
             waiting["phone"] = None      # ikki telefon kutyapti: natija haqida ikkalasi ham xabar oladi
 
-    done, _ = await asyncio.wait([task], timeout=OPEN_WAIT)
+    try:
+        done, _ = await asyncio.wait([task], timeout=OPEN_WAIT)
+    except asyncio.CancelledError:
+        waiting["phone"] = None
+        raise
 
     if not done:
+        # The phone got cached data and may close before the next poll.
+        waiting["phone"] = None
         return True
 
     if task.exception():
