@@ -39,7 +39,7 @@ import concurrency
 from concurrency import UserQueue, DROPPED
 from portal import get_schedule_url
 from scheduler import reminder_loop
-from texts_extra import EXTRA_TEXTS
+from texts_extra import EXTRA_TEXTS, renewal_text
 import support
 import monitoring
 import access
@@ -325,9 +325,6 @@ for _lang, _texts in EXTRA_TEXTS.items():
     LANGUAGES[_lang].update(_texts)
     LANGUAGES[_lang]["monitor"] = monitoring.LABELS[_lang]["button"]
 
-# Muddati tugaganlarga xabar: obuna uchun karta (Railway'da PAYMENT_CARD bo'lsa — o'sha)
-EXPIRED_CARD = PAYMENT_CARD or "5614682103752384"
-
 def _renew_terms(texts):
     """Obuna xabarlaridagi «foydalanish shartlari (ommaviy oferta)» — havola (OFFER_URL bo'lsa) yoki /oferta."""
 
@@ -337,10 +334,8 @@ def _renew_terms(texts):
 
 
 for _texts in LANGUAGES.values():
-    _texts["expired"] = _texts["expired"].replace("{card}", escape(EXPIRED_CARD)).replace("{terms}", _renew_terms(_texts))
-    _texts["access_warning"] = (
-        _texts["access_warning"].replace("{card}", escape(EXPIRED_CARD)).replace("{terms}", _renew_terms(_texts))
-    )
+    for _key in ("expired", "access_warning"):
+        _texts[_key] = renewal_text(_texts, _key, PAYMENT_CARD, _renew_terms(_texts))
 
 # Foydalanuvchi hali bazada yo'q (tili noma'lum): ikkala tilda
 START_FIRST_TEXT = (
@@ -832,8 +827,7 @@ def pending_text(lang):
 
     text = LANGUAGES[lang]["pending"]
 
-    if PAYMENT_CARD:
-        text += "\n" + LANGUAGES[lang]["pay_card"].format(card=escape(PAYMENT_CARD))
+    text += "\n" + renewal_text(LANGUAGES[lang], "pay_card", PAYMENT_CARD, "")
 
     return text
 

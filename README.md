@@ -115,7 +115,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 - 🗓 Foydalanish muddati: birinchi ulanishda **1 hafta** bepul o'zi boshlanadi; keyin admin tugma bilan **1 oy / 3 oy / 6 oy / 1 yil / umrbod** beradi
   (`access.py`, `users.access_until`, `users.access_period`). Muddat foydalanuvchiga tasdiq xabarida va «⚙️ Sozlamalar»da
   ko'rinadi. Tugashidan 1 kun oldin ogohlantiriladi; tugagach holat `expired` bo'ladi (har daqiqada tekshiriladi,
-  `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo'lmasa 5614682103752384; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «Dars vaqti boshlandi» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
+  `access_loop`), botning hamma funksiyalari yopiladi — faqat «💬 Admin bilan aloqa» (va `/disconnect`) qoladi. Foydalanuvchiga obuna xabari (karta: `PAYMENT_CARD`, bo‘lmasa /support orqali admin bilan aloqa; narxlar) va faqat «💬 Admin bilan aloqa» tugmasi; adminga hech qanday xabar yoki so'rov yuborilmaydi. Eslatmalar, ertalabki jadval va «Dars vaqti boshlandi» bormaydi. Admin muddat bergandagina bot qayta ochiladi. `/expirednotice` — hozir muddati tugagan hammaga obuna xabarini bir marta yuborish.
   Muddati tugamagan foydalanuvchiga uzaytirilsa — joriy tugash vaqtidan qo'shiladi. Avval tasdiqlanganlar — umrbod.
 
 ## Muhit o'zgaruvchilari (Railway Variables)
@@ -130,7 +130,7 @@ orqali kiradi. Eski xabarlardagi «Darsga kirish» tugmasi bosilsa, bot buni tus
 | `PORTAL_HTTP` | (ixtiyoriy) `0` — HTTP-kirishni o'chirib, faqat Chromium ishlatadi |
 | `LOGIN_IMAGE_PATH` | (ixtiyoriy) kirish rasmi yo'li. Standart: `reply_images.webp` (yoki `.jpg/.png`) — `main.py` bilan bir papkada |
 | `FERNET_ROTATE` | (ixtiyoriy) `1` — kalit almashtirilganda parollarni qayta shifrlaydi |
-| `PAYMENT_CARD` | (ixtiyoriy) to'lov kartasi raqami — «so'rovingiz yuborildi» xabarida ko'rsatiladi |
+| `PAYMENT_CARD` | Ixtiyoriy. So‘rov va obunani uzaytirish xabarlarida ko‘rsatiladi. Bo‘sh bo‘lsa /support tavsiya qilinadi. |
 | `OFFER_URL` | (ixtiyoriy) ommaviy oferta havolasi (Telegraph sahifasi, kanal posti). Bo'lmasa `/oferta` «hali e'lon qilinmagan» deydi |
 | `LOGIN_IMAGE2_PATH` | (ixtiyoriy) do-kazankiu.ru ga kirish rasmi yo'li. Standart: `reply_images2.png` (yoki `.jpg/.jpeg/.webp`) — `main.py` bilan bir papkada |
 | `MOODLE_BASE_URL` | (ixtiyoriy) ikkinchi sayt manzili, standart `https://do-kazankiu.ru` |

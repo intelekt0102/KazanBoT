@@ -1,3 +1,5 @@
+from html import escape
+
 # Yangi imkoniyatlar uchun matnlar (uz / ru). main.py ularni LANGUAGES ga qo'shadi.
 
 EXTRA_TEXTS = {
@@ -219,6 +221,17 @@ EXTRA_TEXTS = {
         "access_line": "🗓 Foydalanish muddati: <b>{value}</b>",
         "access_granted": "✅ So‘rovingiz tasdiqlandi! Endi botdan foydalanishingiz mumkin.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
         "access_extended": "🔄 Foydalanish muddatingiz yangilandi.\n\n🗓 Foydalanish muddati: <b>{value}</b>",
+        "payment_help": "To‘lov ma’lumotlarini «💬 Admin bilan aloqa» orqali so‘rang. /support",
+        "access_warning_payment": (
+            "Uzaytirish uchun to‘lovni <code>{card}</code> kartaga o‘tkazib, chekni "
+            "«💬 Admin bilan aloqa» orqali yuboring.\n\n"
+        ),
+        "expired_payment": (
+            "<b>Qanday uzaytiriladi:</b>\n"
+            "1️⃣ Narxni <code>{card}</code> kartaga o‘tkazing\n"
+            "2️⃣ Chekni «💬 Admin bilan aloqa» orqali yuboring\n"
+            "3️⃣ Admin muddatingizni uzaytiradi va bot yana ishlay boshlaydi\n\n"
+        ),
         "access_warning": (
             "⏳ Botdan foydalanish muddatingiz <b>{date}</b> da tugaydi.\n\n"
             "💳 <b>Obuna narxlari:</b>\n"
@@ -226,8 +239,7 @@ EXTRA_TEXTS = {
             "• 3 oy — 39 000 so‘m <i>(tejamli)</i>\n"
             "• 6 oy — 69 000 so‘m\n"
             "• 1 yil — 119 000 so‘m <i>(eng foydali)</i>\n\n"
-            "Uzaytirish uchun to‘lovni <code>{card}</code> kartaga o‘tkazib, chekni "
-            "«💬 Admin bilan aloqa» orqali yuboring.\n\n"
+            "{payment}"
             "📄 <i>Obunani uzaytirishdan oldin {terms} (ommaviy ofertani) o‘qib chiqish tavsiya etiladi. Obuna uzaytirilganda ommaviy ofertaga rozilik berilgan bo‘ladi!</i>"
         ),
         "expired": (
@@ -240,10 +252,7 @@ EXTRA_TEXTS = {
             "• 3 oy — 39 000 so‘m <i>(tejamli)</i>\n"
             "• 6 oy — 69 000 so‘m\n"
             "• 1 yil — 119 000 so‘m <i>(eng foydali)</i>\n\n"
-            "<b>Qanday uzaytiriladi:</b>\n"
-            "1️⃣ Narxni <code>{card}</code> kartaga o‘tkazing\n"
-            "2️⃣ Chekni «💬 Admin bilan aloqa» orqali yuboring\n"
-            "3️⃣ Admin muddatingizni uzaytiradi va bot yana ishlay boshlaydi\n\n"
+            "{payment}"
             "📄 <i>Obunani uzaytirishdan oldin {terms} (ommaviy ofertani) o‘qib chiqish tavsiya etiladi. Obuna uzaytirilganda ommaviy ofertaga rozilik berilgan bo‘ladi!</i>\n\n"
             "Savollaringiz bo‘lsa, bemalol yozing 😊"
         ),
@@ -503,6 +512,17 @@ EXTRA_TEXTS = {
         "access_line": "🗓 Срок доступа: <b>{value}</b>",
         "access_granted": "✅ Ваша заявка одобрена! Теперь вы можете пользоваться ботом.\n\n🗓 Срок доступа: <b>{value}</b>",
         "access_extended": "🔄 Срок вашего доступа обновлён.\n\n🗓 Срок доступа: <b>{value}</b>",
+        "payment_help": "Запросите реквизиты через «💬 Связь с админом». /support",
+        "access_warning_payment": (
+            "Чтобы продлить, переведите оплату на карту <code>{card}</code> и отправьте чек через "
+            "«💬 Связь с админом».\n\n"
+        ),
+        "expired_payment": (
+            "<b>Как продлить:</b>\n"
+            "1️⃣ Переведите оплату на карту <code>{card}</code>\n"
+            "2️⃣ Отправьте чек через «💬 Связь с админом»\n"
+            "3️⃣ Администратор продлит доступ, и бот снова заработает\n\n"
+        ),
         "access_warning": (
             "⏳ Срок вашего доступа к боту закончится <b>{date}</b>.\n\n"
             "💳 <b>Стоимость подписки:</b>\n"
@@ -510,8 +530,7 @@ EXTRA_TEXTS = {
             "• 3 месяца — 39 000 сум <i>(выгодно)</i>\n"
             "• 6 месяцев — 69 000 сум\n"
             "• 1 год — 119 000 сум <i>(выгоднее всего)</i>\n\n"
-            "Чтобы продлить, переведите оплату на карту <code>{card}</code> и отправьте чек через "
-            "«💬 Связь с админом».\n\n"
+            "{payment}"
             "📄 <i>Продлевая подписку, вы принимаете {terms}.</i>"
         ),
         "expired": (
@@ -523,10 +542,7 @@ EXTRA_TEXTS = {
             "• 3 месяца — 39 000 сум <i>(выгодно)</i>\n"
             "• 6 месяцев — 69 000 сум\n"
             "• 1 год — 119 000 сум <i>(выгоднее всего)</i>\n\n"
-            "<b>Как продлить:</b>\n"
-            "1️⃣ Переведите оплату на карту <code>{card}</code>\n"
-            "2️⃣ Отправьте чек через «💬 Связь с админом»\n"
-            "3️⃣ Администратор продлит доступ, и бот снова заработает\n\n"
+            "{payment}"
             "📄 <i>Продлевая подписку, вы принимаете {terms}.</i>\n\n"
             "Если есть вопросы — пишите, будем рады помочь 😊"
         ),
@@ -572,3 +588,13 @@ EXTRA_TEXTS = {
         ),
     },
 }
+
+
+def renewal_text(texts, key, card, terms):
+    """Keep {date} intact for the scheduled reminder."""
+    card = (card or "").strip()
+    help_text = texts["payment_help"]
+    if key == "pay_card":
+        return texts[key].format(card=escape(card)) if card else help_text
+    payment = texts[key + "_payment"].format(card=escape(card)) if card else help_text + "\n\n"
+    return texts[key].replace("{payment}", payment).replace("{terms}", terms)
