@@ -1261,7 +1261,12 @@ async def grant_access_handler(callback: CallbackQuery):
             [InlineKeyboardButton(text="Bekor qilish", callback_data=f"approve:{telegram_id}")],
         ]))
         return
-    if not await database.grant_access(telegram_id, until, stored, replace_lifetime=confirmed):
+    try:
+        granted = await database.grant_access(telegram_id, until, stored, replace_lifetime=confirmed)
+    except database.SharedSubscriptionError:
+        await safe_answer(callback, "Obuna boshqa hisobdan o‘tgan. Muddatni obuna berilgan Telegram hisobida yoki ilovada o‘zgartiring.", show_alert=True)
+        return
+    if not granted:
         await safe_answer(callback, "Obuna holati o‘zgardi. Qayta tekshiring.", show_alert=True)
         return
     await share_term(telegram_id)

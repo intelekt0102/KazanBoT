@@ -89,3 +89,19 @@ class AccessGuards(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("login_hash = $3", sql)
                 self.assertIn("xmin::text = $4", sql)
                 self.assertEqual(args, [7, "uz", "old", "42"])
+
+    async def test_inherited_lifetime_cannot_report_false_success(self):
+        callback = SimpleNamespace(from_user=SimpleNamespace(id=main.OWNER_ID),
+                                   data="grant:7:1m:replace-life", message=AsyncMock())
+        user = dict(status="approved", access_until=None, access_period="life")
+        with (
+            patch.object(database, "get_user", return_value=user),
+            patch.object(database, "grant_access", side_effect=database.SharedSubscriptionError),
+            patch.object(main, "share_term") as share,
+            patch.object(main, "safe_answer") as answer,
+        ):
+            await main.grant_access_handler(callback)
+            share.assert_not_awaited()
+            answer.assert_awaited_once()
+            self.assertIn("boshqa hisobdan", answer.await_args.args[1])
+            callback.message.answer.assert_not_awaited()

@@ -304,13 +304,27 @@ async def accept_terms(telegram_id):
         """, telegram_id)
 
 
+class SharedSubscriptionError(Exception):
+    """Muddat shu Telegram hisobiga boshqa manbadan o‘tgan."""
+
+
 async def grant_access(telegram_id, until, period, *, replace_lifetime=False):
     """
     Admin tasdiqladi yoki muddatni uzaytirdi: until=None — umrbod.
     Qaytgan foydalanuvchi (left_reason bor) bo'lsa — eslatma sozlamalari standart holatga qaytadi.
     """
 
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
+        if replace_lifetime and until is not None:
+            # sync_terms ham avval users satrini qulflaydi. Ilovasiz botda
+            # app_bot_terms jadvali bo‘lmasligi mumkin.
+            await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id = $1 FOR UPDATE", telegram_id)
+            if await conn.fetchval("SELECT to_regclass('app_bot_terms') IS NOT NULL"):
+                if await conn.fetchval("""
+                    SELECT EXISTS (SELECT 1 FROM app_bot_terms
+                        WHERE telegram_id = $1 AND until > GREATEST($2::timestamptz, NOW()))
+                """, telegram_id, until):
+                    raise SharedSubscriptionError
         return await conn.fetchval("""
             UPDATE users
             SET status = 'approved',

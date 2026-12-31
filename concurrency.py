@@ -85,17 +85,20 @@ class Pace:
     def __init__(self, rate):
         self._gap = 1 / rate
         self._next = 0.0
+        self._lock = asyncio.Lock()
 
     async def wait(self):
-        now = asyncio.get_running_loop().time()
-        turn = max(now, self._next)
-        # Boshqa event loop (sinovlar) yoki soat farqi: navbat hech qachon 5 daqiqadan uzoqqa ketmaydi
-        if turn > now + 300:
-            turn = now
-        self._next = turn + self._gap
-
-        if turn > now:
-            await asyncio.sleep(turn - now)
+        # Reserve only when ready to send. A RetryAfter received during
+        # sleep applies to queued senders too, even after a long pause.
+        async with self._lock:
+            loop = asyncio.get_running_loop()
+            while True:
+                now = loop.time()
+                delay = self._next - now
+                if delay <= 0:
+                    self._next = now + self._gap
+                    return
+                await asyncio.sleep(delay)
 
     def hold(self, seconds):
         """Telegram «kuting» dedi: hamma yuborishlar shuncha to'xtaydi."""
