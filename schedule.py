@@ -378,6 +378,10 @@ def parse_schedule(page_html):
         ):
             unread = True
 
+        empty_note = day_element.select_one(".ws-no-lesson")
+        if not day_data["lessons"] and empty_note:
+            day_data["empty_note"] = empty_note.get_text(" ", strip=True)
+
         schedule.append(day_data)
 
     if day_elements and not schedule_container.select_one(".ws-day-empty, .ws-empty") and not any(

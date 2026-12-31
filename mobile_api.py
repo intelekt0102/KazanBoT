@@ -258,6 +258,9 @@ def _week_days(schedule, monday, site):
         if item.get("holiday"):
             target["holiday"] = item["holiday"].get("name") or ""
 
+        note = (item.get("holiday") or {}).get("note") or item.get("empty_note")
+        if note and note != target["holiday"]:
+            target["marks"].append(note)
         target["marks"] += [mark["name"] for mark in item.get("marks") or [] if mark.get("name")]
 
     return days
@@ -1122,9 +1125,13 @@ def _plan(days):
 
     today = _now().date().isoformat()
 
-    return {key: [(lesson.get("time"), lesson.get("title"), lesson.get("course"), lesson.get("teacher"),
-                   lesson.get("start"), lesson.get("end")) for lesson in day["lessons"]]
-            for key, day in days.items() if key >= today and day["lessons"]}
+    # A date can change from empty to annotated without any lesson moving.
+    return {
+        key: (day.get("holiday"), tuple(day.get("marks") or []), bool(day.get("stale")),
+              [(lesson.get("time"), lesson.get("title"), lesson.get("course"), lesson.get("teacher"),
+                lesson.get("start"), lesson.get("end")) for lesson in day["lessons"]])
+        for key, day in days.items() if key >= today
+    }
 
 
 def _site_link(site, extra, lang):

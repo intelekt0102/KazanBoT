@@ -69,6 +69,23 @@ class ScheduleTests(unittest.TestCase):
                                                "uz": {"marks": [], "stale": True}})
         self.assertEqual(days["2027-01-12"]["perSite"], {"ru": {"marks": [], "stale": False}})
 
+    def test_daily_explanations_reach_mobile_and_refresh_without_lesson_changes(self):
+        page = """<div class="weekly-schedule">
+        <div class="ws-day ws-day-holiday"><span class="ws-day-name">Dushanba</span>
+        <span class="ws-holiday-name">Qishki ta’til</span>
+        <span class="ws-holiday-note">Onlayn darslar bo‘lmaydi</span></div>
+        <div class="ws-day ws-day-empty"><span class="ws-day-name">Seshanba</span>
+        <div class="ws-no-lesson">Dars yo‘q</div></div></div>"""
+        days = api._week_days(schedule.parse_schedule(page), NOW.date(), "uz")
+        merged = api._combined_days([{"site": "uz", "days": days}], NOW.date(), "uz")
+        self.assertEqual(merged[DAY]["holiday"], "Qishki ta’til")
+        self.assertEqual(merged[DAY]["perSite"]["uz"]["marks"], ["Onlayn darslar bo‘lmaydi"])
+        self.assertEqual(merged["2027-01-12"]["perSite"]["uz"]["marks"], ["Dars yo‘q"])
+        with patch.object(api, "_now", return_value=NOW):
+            plan = api._plan(days)
+            days[DAY]["marks"].clear()
+            self.assertNotEqual(plan, api._plan(days))
+
     def test_teacher_and_end_time_refresh_phones(self):
         with patch.object(api, "_now", return_value=NOW):
             for field in ("teacher", "course", "end"):
