@@ -51,14 +51,23 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(schedule.parse_schedule('<div class="weekly-schedule"><div class="ws-empty"></div></div>'), [])
 
     def test_holiday_does_not_hide_other_platform(self):
-        uz = {"days": {DAY: {"holiday": "Ta’til", "marks": [], "lessons": []}}}
-        ru = {"days": api._week_days(schedule.parse_schedule(CARD), NOW.date(), "ru")}
+        uz = {"site": "uz", "days": {DAY: {"holiday": "Ta’til", "marks": [], "lessons": []}}}
+        ru = {"site": "ru", "days": api._week_days(schedule.parse_schedule(CARD), NOW.date(), "ru")}
         for accounts in [[uz, ru], [ru, uz]]:
             merged = api._combined_days(accounts, NOW.date(), "uz")[DAY]
             self.assertIsNone(merged["holiday"])
             self.assertEqual(merged["marks"], ["UZ · Ta’til"])
             self.assertEqual(merged["lessons"][0]["title"], "Mantiq — Seminar")
         self.assertEqual(api._combined_days([uz], NOW.date(), "uz")[DAY]["holiday"], "Ta’til")
+
+    def test_platform_coverage_and_notes(self):
+        ru = {"site": "ru", "days": api._week_days([], NOW.date(), "ru")}
+        ru["days"][DAY]["marks"] = ["Праздник"]
+        uz = {"site": "uz", "days": {DAY: {"holiday": None, "marks": [], "lessons": [], "stale": True}}}
+        days = api._combined_days([uz, ru], NOW.date(), "uz")
+        self.assertEqual(days[DAY]["perSite"], {"ru": {"marks": ["Праздник"], "stale": False},
+                                               "uz": {"marks": [], "stale": True}})
+        self.assertEqual(days["2027-01-12"]["perSite"], {"ru": {"marks": [], "stale": False}})
 
     def test_teacher_and_end_time_refresh_phones(self):
         with patch.object(api, "_now", return_value=NOW):

@@ -1095,7 +1095,7 @@ async def refresh_account(user_id, site, max_age_seconds, waiting=None, backgrou
         extra = {**extra, "lang": row["lang"]}
         found = find_changes(old, days, _now()) if same_lang else []
         # Keyingi hafta bu safar o'qilmagan bo'lsa, oldingi ko'rinishi saqlanadi
-        days = {**{key: value for key, value in old.items() if key >= monday}, **days}
+        days = {**{key: {**value, "stale": True} for key, value in old.items() if key >= monday}, **days}
 
         async with database.pool.acquire() as conn:
             async with conn.transaction():
@@ -1142,7 +1142,11 @@ def _combined_days(accounts, monday, lang):
         for key, day in _json(account["days"]).items():
             if date.fromisoformat(key) < monday:
                 continue
-            target = days.setdefault(key, {"date": key, "lessons": [], "holiday": None, "marks": []})
+            target = days.setdefault(key, {"date": key, "lessons": [], "holiday": None, "marks": [], "perSite": {}})
+            # A missing platform is different from an explicitly empty timetable.
+            target["perSite"][account["site"]] = {
+                "marks": day["marks"], "stale": bool(day.get("stale")),
+            }
             for lesson in day["lessons"]:
                 title = course_title(lesson["title"], lesson.get("course"))
                 target["lessons"].append({**lesson, "title": title})
