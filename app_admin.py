@@ -70,7 +70,7 @@ def devices_view(count, code=None):
     text += (
         f"Kod: <code>{code}</code>\n\n10 daqiqa ichida, bir marta ishlaydi. Uni hech kimga bermang: "
         "kod kiritilgan telefon hamma talabani boshqara oladi.\n\n"
-        "Ilovada: Sozlamalar → eng pastdagi «Norasmiy dastur, sinov versiyasi» yozuvini 5 marta bosing → kodni kiriting."
+        "Ilovada «Sozlamalar» bo‘limini oching. Yuqoridagi «Sozlamalar» yoki «Настройки» sarlavhasini 5 marta bosing va kodni kiriting. Eski versiyada sahifa oxiridagi yozuvni 5 marta bosing."
         if code else "Yangi telefonni admin qilish uchun kod oling. Telefoningiz yo'qolsa, ruxsatlarni bekor qiling."
     )
     rows = [[_btn("🔑 Kod olish" if not code else "🔄 Yangi kod", "app:code")]]
