@@ -13,7 +13,7 @@ import monitoring
 import moodle_portal as moodle
 import portal_http
 import service
-from schedule import TZ, day_index, parse_schedule, split_title_teacher
+from schedule import TZ, day_index, lesson_title_and_teacher, parse_schedule, same_person, split_title_teacher
 
 NOW = datetime(2027, 1, 11, 10, 0, tzinfo=TZ)   # dushanba
 DAYS = ("Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba")
@@ -281,6 +281,23 @@ class RealSiteTests(unittest.TestCase):
                                      ("Исламское вероучение (акыйда), Иванов  Иван Иванович", "Исламское вероучение (акыйда)", "Иванов Иван Иванович"),
                                      ("История (тарих ат-ташри), Иванов Иван", "История (тарих ат-ташри)", "Иванов Иван")):
             self.assertEqual(split_title_teacher(title), (name, teacher))
+
+    def test_students_own_teacher(self):
+        """Bitta potokdagi ikki talaba: sarlavha bir xil, «O'qituvchi» maydoni har kimning o'z ustozi."""
+        shown = lambda title, field: lesson_title_and_teacher({"title": title, "teacher": field})
+        self.assertEqual(shown("Aqiyda amaliy - Akmal Ustoz", "Botir Ustoz"), ("Aqiyda amaliy", "Botir Ustoz"))
+        for title, field in (("Akmal Ustoz", "Akmal Ustoz"), ("Sultonbek Ustoz", "Sulton Ustoz"), ("Anvar Ahmad hazratlari", "Анвар Ахмад"),
+                             ("Hasanxon hazratlari", "Хасанхон Яхё Абдулмажид"), ("Najmiddin hazratlari", "Нажмиддин Ҳамидуллоҳ"), ("Akmal Ustoz", "")):
+            self.assertEqual(shown(f"Tajvid - {title}", field), ("Tajvid", title))
+        self.assertEqual(shown("Tafsir - savol javob darsi", "Мансур Алий"), ("Tafsir - savol javob darsi", "Мансур Алий"))
+        self.assertFalse(same_person("Akmal Ustoz", "Botir Ustoz"))
+
+    def test_new_teacher_rule_is_not_reported(self):
+        old = {"lessons": [{"source": "kiu", "time": "17:30", "title": "Aqiyda", "teacher": "Akmal Ustoz"}]}
+        new = {"lessons": [{**old["lessons"][0], "teacher": "Botir Ustoz", "tv": 2}]}
+        self.assertIsNone(changes.diff_day(old, new, NOW.date(), NOW))
+        old["lessons"][0]["tv"] = 2
+        self.assertEqual(len(changes.diff_day(old, new, NOW.date(), NOW)["changed"]), 1)
 
     def test_student_without_practical_lessons(self):
         report = monitoring.parse_report('<div class="pl-period"><a>Joriy semestr</a></div><p class="pl-legend">x</p>')

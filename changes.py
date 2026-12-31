@@ -18,7 +18,6 @@ Noto'g'ri xabar bo'lmasligi uchun xabar YUBORILMAYDI (faqat yangi holat eslab qo
 import hashlib
 import json
 import logging
-import re
 from datetime import timedelta
 from html import escape
 
@@ -29,6 +28,8 @@ from schedule import (
     format_lesson,
     lesson_start,
     lesson_title_and_teacher,
+    same_person,
+    TEACHER_RULE,
     _plain,
 )
 from texts_extra import EXTRA_TEXTS
@@ -37,9 +38,6 @@ logger = logging.getLogger(__name__)
 
 MAX_MESSAGE = 3500   # bitta xabarga jamlanadigan matn (Telegram chegarasi 4096)
 MAX_SITE_AGE_MINUTES = 24 * 60   # saqlangan jadval shundan eski bo'lsa — solishtirilmaydi
-
-# Ustoz ismidagi hurmat so'zlari: ikki xil ustozda ham bir xil bo'ladi
-_TITLES = {"ustoz", "устоз", "domla", "домла", "hazrat", "hazratlari", "хазрат", "хазратлари", "хәзрәт", "ustozlari"}
 
 # Shu jarayonda oxirgi marta ko'rilgan holat: bazaga har 30 soniyada so'rov yubormaslik uchun
 _seen = {}   # (telegram_id, sana) -> barmoq izi
@@ -70,6 +68,7 @@ def day_snapshot(day):
             "time": str(lesson.get("time") or "").strip(),
             "title": title,
             "teacher": teacher,
+            "tv": TEACHER_RULE,
             "uni": lesson.get("uni") or "",
             "portal_url": lesson.get("portal_url") or "",
         })
@@ -97,17 +96,11 @@ def _upcoming(lessons, date, now):
 
 
 def _other_teacher(before, after):
-    """Ustoz boshqa odamga almashganmi. Yozilishi o'zgargani («Иванов И.И.» — «Иванов Иван») almashish emas."""
+    """Ustoz boshqa odamga almashganmi (ism boshqa qoida bilan olingan eski yozuvlar solishtirilmaydi)."""
 
-    first, second = (
-        {word for word in re.findall(r"[^\W\d_]+", _plain(item.get("teacher"))) if len(word) > 2 and word not in _TITLES}
-        for item in (before, after)
-    )
+    first, second = before.get("teacher"), after.get("teacher")
 
-    if not first or not second:
-        return False
-
-    return not any(a.startswith(b[:5]) or b.startswith(a[:5]) for a in first for b in second)
+    return bool(first and second) and before.get("tv") == after.get("tv") and not same_person(first, second)
 
 
 def diff_day(old, new, date, now):

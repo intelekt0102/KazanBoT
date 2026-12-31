@@ -35,7 +35,9 @@ import monitoring
 import portal
 import portal_http
 import push
-from schedule import TZ, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule, shows_last_week
+from schedule import (
+    TEACHER_RULE, TZ, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule, shows_last_week,
+)
 from security import decrypt_text, encrypt_text
 
 logger = logging.getLogger(__name__)
@@ -232,6 +234,7 @@ def _lesson(lesson, day, site):
         "title": title,
         "course": lesson.get("course") or "",
         "teacher": teacher or "",
+        "tv": TEACHER_RULE,
         "status": lesson.get("status") or "upcoming",
     }
 

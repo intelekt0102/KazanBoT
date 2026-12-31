@@ -666,11 +666,39 @@ def _status_text(info, labels):
     return labels["st_planned"]
 
 
+TEACHER_RULE = 2   # ustoz ismini tanlash qoidasi o'zgarsa oshiriladi: eski yozuvlar «ustoz almashdi» bo'lib chiqmasin
+
+_LATIN = {
+    **dict(zip("абвгдезийклмнопрстуф", "abvgdeziyklmnoprstuf")),
+    "ё": "yo", "ж": "j", "х": "h", "x": "h", "ў": "o", "қ": "q", "ғ": "g", "ҳ": "h", "ц": "s", "ч": "ch", "ш": "sh",
+    "щ": "sh", "ъ": "", "ь": "", "ы": "i", "э": "e", "ю": "yu", "я": "ya", "ә": "a", "ө": "o", "ү": "u", "җ": "j",
+    "ң": "n", "һ": "h", "'": "",
+}
+
+
+def same_person(first, second):
+    """Ikki yozuv bitta ustozmi: «Sulton Ustoz» — «Sultonbek Ustoz», «Anvar Ahmad hazratlari» — «Анвар Ахмад»."""
+
+    def words(text):
+        text = re.sub(rf"\b{_HONORIFIC}\b|\bhazratlari\b|\bхазратлари\b", " ", _plain(text))
+        latin = "".join(_LATIN.get(char, char) for char in text)
+        return [word for word in re.findall(r"[^\W\d_]+", latin) if len(word) > 2]
+
+    ones, others = words(first), words(second)
+
+    if not ones or not others:   # «Ustoz A»: solishtirib bo'lmaydi, boshqa odam deyilmaydi
+        return True
+
+    return any(a.startswith(b[:5]) or b.startswith(a[:5]) for a in ones for b in others)
+
+
 def lesson_title_and_teacher(lesson):
     """
     Fan nomi va ustoz. 1-saytda ustoz ko'pincha fan nomining oxirida turadi
-    («Tajvid amaliy - Sultonbek Ustoz»): u ajratib olinadi va ustoz sifatida shu ism ko'rsatiladi.
-    Sarlavhada ism bo'lmasa — saytdagi «O'qituvchi» maydoni.
+    («Tajvid amaliy - Sultonbek Ustoz»): u ajratib olinadi. Sarlavha hamma guruhga bir xil yoziladi, «O'qituvchi»
+    maydoni esa talabaning O'Z ustozi (2026-12-31, ikki talaba hisobida ko'rildi: sarlavhada ikkalasida ham bir ism,
+    maydonda va amaliy darslar jurnalida har birining o'z ustozi). Shuning uchun ular boshqa-boshqa odam bo'lsa,
+    maydondagisi olinadi; bir odam bo'lsa — sarlavhadagi tanish yozilishi qoladi.
     """
 
     title = str(lesson.get("title") or "").strip()
@@ -680,7 +708,7 @@ def lesson_title_and_teacher(lesson):
         short, from_title = split_title_teacher(title)
 
         if from_title:
-            return short, from_title
+            return short, from_title if not teacher or same_person(from_title, teacher) else teacher
 
     return title, teacher
 
