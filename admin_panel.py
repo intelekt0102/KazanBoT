@@ -98,6 +98,7 @@ def panel_keyboard():
         [_btn("🔍 Foydalanuvchini topish", "adm:find"), _btn("📣 Hammaga xabar", "adm:bc")],
         [_btn("🔐 Saytlarga ulanganlar", "adm:list:connected:0")],
         [_btn("📵 Bloklaganlarni tekshirish", "adm:reach")],
+        [_btn("📱 Ilova", "app:menu")],
     ])
 
 
@@ -202,7 +203,7 @@ def end_confirm(telegram_id, name):
         f"⏹ <b>{escape(str(name))}</b> ning foydalanish muddati HOZIR tugatilsinmi?\n\n"
         "Bot unga yopiladi: faqat «💬 Admin bilan aloqa» qoladi, eslatmalar to'xtaydi, "
         "unga obuna (karta, narxlar) xabari boradi. Login-paroli saqlanadi — keyin muddat bersangiz, "
-        "hammasi qayta ishlaydi."
+        "hammasi qayta ishlaydi.\n\nObuna loginga tegishli: shu login ulangan boshqa Telegram'larda va ilovada ham tugaydi."
     )
 
     return text, InlineKeyboardMarkup(inline_keyboard=[

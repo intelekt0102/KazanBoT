@@ -43,6 +43,7 @@ import support
 import monitoring
 import access
 import admin_panel
+import app_admin
 
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -236,6 +237,7 @@ class AdminStates(StatesGroup):
     find = State()              # admin foydalanuvchini qidiryapti (ID / @username / ism)
     broadcast = State()         # admin hammaga yuboriladigan matnni yozyapti
     set_video = State()         # admin /video qo'llanmasini yuklayapti
+    find_app = State()          # admin ilova foydalanuvchisini qidiryapti (ism / login / raqam)
 
 
 class SupportStates(StatesGroup):
@@ -1252,7 +1254,9 @@ async def grant_access_handler(callback: CallbackQuery):
     # Muddati hali tugamagan bo'lsa — uzaytiriladi (joriy tugash vaqtidan boshlab)
     until = access.compute_until(period, now, user.get("access_until") if active else None)
 
-    await database.grant_access(telegram_id, until, period)
+    stored = access.WEEK if period == TRIAL_PERIOD and user.get("connected_at") else period
+    await database.grant_access(telegram_id, until, stored)
+    await share_term(telegram_id)
     await safe_answer(callback, "Saqlandi.")
 
     try:
@@ -1611,13 +1615,28 @@ async def note_login_failure(user_id):
 async def finish_connect(message: Message, user_id, lang, first, trial_until):
     """Ulanish tugadi (hammasi saqlangan): menyu; birinchi marta bo'lsa — bepul hafta, haftalik jadval va taklif."""
 
+    # Loginida obuna bor talabaga bot ham shu muddatga ochiladi: «bepul hafta boshlandi» deb yozilmaydi
+    await sync_app_term(user_id)
+
     try:
+        user = await database.get_user(user_id)
+
+        if effective_status(user) == "expired":
+            texts = LANGUAGES[lang]
+            await message.answer(texts["trial_used"])
+            await message.answer(texts["expired"], reply_markup=expired_keyboard(lang))
+            return
+
+        if trial_until:
+            trial_until = user["access_until"] if user["access_period"] == TRIAL_PERIOD else None
+
         await _finish_connect(message, user_id, lang, first, trial_until)
     except TelegramForbiddenError:
         raise
     except Exception:
         # Ulanish saqlangan — bu yerdagi xato «ulanib bo'lmadi» deb ko'rsatilmaydi
         logger.exception("Ulanishdan keyingi xabarlarni yuborib bo'lmadi. ID: %s", user_id)
+
 
 
 async def _finish_connect(message: Message, user_id, lang, first, trial_until):
@@ -3493,6 +3512,9 @@ async def send_to_user(message: Message, target_id: int) -> bool:
 
     admin_texts = LANGUAGES[await _admin_lang()]
 
+    if target_id < 0:
+        return await send_to_app(message, -target_id)
+
     if support.content_kind(message) is None:
         await message.answer(admin_texts["support_only_text_photo"])
         return False
@@ -3520,6 +3542,50 @@ async def send_to_user(message: Message, target_id: int) -> bool:
 
     if not continuation:
         await message.answer(admin_texts["support_admin_sent"])
+
+    return True
+
+
+# Ilova foydalanuvchisi suhbat bog'lanishlarida manfiy raqam bilan turadi (Telegram ID'lari doim musbat)
+async def notify_app_message(user_id, text):
+    """Talaba ilovadan yozdi → adminga. Unga «Reply» qilinsa ham, javob ilovaga boradi."""
+
+    import mobile_api
+
+    row = await mobile_api.admin_user(user_id)
+
+    if not row:
+        return
+
+    sent = await support._send(
+        OWNER_ID, bot.send_message, f"{app_admin.message_header(row)}\n\n{escape(text)}",
+        reply_markup=app_admin.message_keyboard(user_id), disable_web_page_preview=True,
+    )
+    await _save_links(OWNER_ID, [sent], -user_id)
+
+
+async def send_to_app(message: Message, user_id: int) -> bool:
+    """Admin javobi → ilovadagi suhbatga (faqat matn)."""
+
+    import mobile_api
+
+    text = (message.text or "").strip()
+
+    if not text:
+        await message.answer("Ilovaga hozircha faqat matn yuboriladi. Javobni matn bilan yozing yoki /cancel.")
+        return False
+
+    try:
+        sent = await mobile_api.admin_reply(user_id, text)
+    except Exception:
+        logger.exception("Javob ilovaga yozilmadi. ID: %s", user_id)
+        await message.answer("❌ Javob saqlanmadi. Qayta urinib ko'ring.")
+        return False
+
+    await message.answer(
+        "✅ Javob ilovaga yuborildi. Talaba ilovani ochganda ko'radi; yopiq bo'lsa, bildirishnoma odatda yarim soatcha ichida keladi."
+        if sent else "❌ Talaba ilovadagi hisobini o'chirgan, javob yuborilmadi."
+    )
 
     return True
 
@@ -3698,18 +3764,7 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
         if target == OWNER_ID:
             return
 
-        lang = await database.end_access(target)
-
-        if lang:
-            lang = lang if lang in LANGUAGES else "uz"
-
-            try:
-                await bot.send_message(target, LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang))
-            except TelegramForbiddenError as error:
-                await reach.handle_unreachable(bot, target, error)
-            except Exception:
-                logger.warning("Muddat tugatilgani haqida xabar yuborilmadi: %s", target)
-
+        await end_bot_access(target)
         await show_user_card(callback, target)
 
     elif action == "newq" and target is not None and target != OWNER_ID:
@@ -3784,6 +3839,181 @@ async def admin_panel_callback(callback: CallbackQuery, state: FSMContext):
     elif action == "bc_no":
         await state.clear()
         await edit_or_send(callback, "❌ Xabar yuborish bekor qilindi.", admin_panel.back_keyboard())
+
+
+async def notify_app_term(target, lang, until):
+    """Ilovadagi Premium botda ham ochildi (until) yoki botda boshqa login ulangani uchun yopildi (None)."""
+
+    lang = lang if lang in LANGUAGES else "uz"
+
+    try:
+        if until is None:
+            await bot.send_message(target, LANGUAGES[lang]["expired"], reply_markup=expired_keyboard(lang))
+        else:
+            forever = until > datetime.now(TZ) + timedelta(days=3650)
+            text = LANGUAGES[lang]["app_term_life"] if forever else LANGUAGES[lang]["app_term"].format(
+                date=access.format_until(until, lang))
+            await bot.send_message(target, text, reply_markup=main_keyboard(lang, target))
+    except TelegramForbiddenError as error:
+        await reach.handle_unreachable(bot, target, error)
+
+
+async def share_term(telegram_id):
+    """Admin botda muddat berdi: shu login ulangan boshqa Telegram'larda ham darhol ochiladi."""
+
+    import mobile_api
+
+    try:
+        if await mobile_api.admin_ready():
+            await mobile_api.sync_terms()
+            await mobile_api.wake_app(telegram_id)
+    except Exception:
+        logger.exception("Muddat boshqa Telegram'larga o'tkazilmadi")     # 2 daqiqada fonda qayta urinadi
+
+
+async def sync_app_term(user_id):
+    """
+    Talaba botga ulandi: shu loginda obuna bo'lsa (ilovada yoki boshqa Telegram'da olingan), darhol ochiladi.
+    Bepul hafta loginga bir marta: avval ishlatilgan bo'lsa, o'sha sana bilan davom etadi yoki tugaydi.
+    """
+
+    import mobile_api
+
+    try:
+        if await mobile_api.admin_ready():
+            await mobile_api.claim_bot_trial(user_id)      # avval: keyin obuna ochilsa, uning ostida yangi hafta qolmasin
+            await mobile_api.sync_terms()
+            await mobile_api.claim_bot_trial(user_id)      # login almashdi, eski obuna ketdi: ostidagi bepul hafta shu loginniki
+    except Exception:
+        logger.exception("Ilovadagi obuna bilan solishtirib bo'lmadi")     # 2 daqiqada fonda qayta urinadi
+
+
+async def end_bot_access(target):
+    """Muddatni hozir tugatadi: shu login ulangan boshqa Telegram'lar va ilovada ham. Hammasiga xabar boradi."""
+
+    import mobile_admin
+    import mobile_api
+
+    if await mobile_api.admin_ready():
+        await mobile_admin.end_everywhere(telegram_id=target)
+        return
+
+    lang = await database.end_access(target)
+
+    if lang:
+        await notify_app_term(target, lang, None)
+
+
+@dp.callback_query(F.data.startswith("app:"))
+async def app_admin_callback(callback: CallbackQuery, state: FSMContext):
+    """«📱 Ilova»: mobil dastur foydalanuvchilari."""
+
+    if callback.from_user.id != OWNER_ID:
+        await safe_answer(callback, "Bu amal faqat administrator uchun!", show_alert=True)
+        return
+
+    import mobile_api
+
+    parts = callback.data.split(":")
+    action = parts[1]
+    target = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
+
+    await safe_answer(callback)
+
+    if not await mobile_api.admin_ready():
+        await edit_or_send(callback, app_admin.OFF_TEXT, app_admin.back_keyboard("adm:menu"))
+        return
+
+    if action == "menu":
+        await state.clear()
+        await edit_or_send(callback, *app_admin.menu_view(await mobile_api.admin_stats()))
+        return
+
+    if action == "stats":
+        await edit_or_send(callback, app_admin.stats_text(await mobile_api.admin_stats()), app_admin.back_keyboard())
+        return
+
+    if action == "list" and len(parts) == 4 and parts[3].isdigit():
+        kind, page = parts[2], int(parts[3])
+        rows, total = await mobile_api.admin_list(kind, page * app_admin.PAGE_SIZE, app_admin.PAGE_SIZE)
+        await edit_or_send(callback, *app_admin.list_view(kind, rows, total, page))
+        return
+
+    if action in ("panel", "code", "nodev"):
+        import mobile_admin
+
+        code = await mobile_admin.new_code() if action == "code" else None
+
+        if action == "nodev":
+            await mobile_admin.remove_devices()
+
+        await edit_or_send(callback, *app_admin.devices_view(await mobile_admin.devices(), code))
+        return
+
+    if action == "find":
+        await state.set_state(AdminStates.find_app)
+        await bot.send_message(
+            OWNER_ID, "🔍 Talabaning ismi, universitet logini yoki ilovadagi raqamini yuboring.\nBekor qilish: /cancel"
+        )
+        return
+
+    row = await mobile_api.admin_user(target) if target is not None else None
+
+    if not row:
+        await edit_or_send(callback, "Bunday foydalanuvchi topilmadi (hisobini o'chirgan bo'lishi mumkin).", app_admin.back_keyboard())
+        return
+
+    if action == "term":
+        await edit_or_send(callback, *app_admin.term_view(row))
+        return
+
+    if action == "endq":
+        await edit_or_send(callback, *app_admin.end_confirm(row))
+        return
+
+    if action == "msg":
+        await state.set_state(SupportStates.admin_reply)
+        await state.update_data(support_target=-target)
+        await bot.send_message(
+            OWNER_ID, f"✍️ <b>{escape(row['name'] or str(target))}</b> ga ilovada ko'rinadigan javobni yozing.\nBekor qilish: /cancel"
+        )
+        return
+
+    if action == "give" and len(parts) == 4 and access.is_period(parts[3]):
+        await mobile_api.admin_grant(target, parts[3])
+    elif action == "end":
+        import mobile_admin
+
+        await mobile_admin.end_everywhere(user_id=target)
+    elif action != "u":
+        return
+
+    row = await mobile_api.admin_user(target)
+
+    if row:
+        await edit_or_send(callback, *app_admin.user_card(row, await mobile_api.admin_messages(target), datetime.now(access.TZ)))
+
+
+async def app_find_handler(message: Message, state: FSMContext):
+    if message.from_user.id != OWNER_ID:
+        await state.clear()
+        return
+
+    import mobile_api
+
+    query = (message.text or "").strip()
+
+    if not query:
+        await message.answer("Iltimos, ism, login yoki raqamni matn ko‘rinishida yuboring.")
+        return
+
+    rows = await mobile_api.admin_find(query)
+    text, keyboard = app_admin.search_view(query, rows)
+
+    if rows:
+        await state.clear()
+
+    await message.answer(text, reply_markup=keyboard)
 
 
 async def admin_find_handler(message: Message, state: FSMContext):
@@ -3862,6 +4092,7 @@ BROADCAST_AUDIENCE = {"active": "faol", "expired": "muddati tugagan", "both": "f
 
 
 dp.message.register(admin_find_handler, AdminStates.find)
+dp.message.register(app_find_handler, AdminStates.find_app)
 dp.message.register(admin_broadcast_handler, AdminStates.broadcast)
 dp.message.register(admin_set_video_handler, AdminStates.set_video)
 
@@ -4038,6 +4269,8 @@ async def main():
     if os.getenv("MOBILE_API") == "1":
         import mobile_api
 
+        mobile_api.notify_admin = notify_app_message
+        mobile_api.notify_bot = notify_app_term
         tasks.append(asyncio.create_task(mobile_api.run()))
 
     try:

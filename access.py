@@ -17,6 +17,10 @@ TZ = ZoneInfo("Asia/Tashkent")
 # Tartib — admin tugmalaridagi tartib
 PERIODS = ("1w", "1m", "3m", "6m", "1y", "life")
 
+# Ulanib bo'lgan talabaga admin bergan bir hafta: «1w» (bepul sinov haftasi) bilan adashmasligi uchun alohida kod.
+# U obuna hisoblanadi — shu login ulangan boshqa Telegram'larda va ilovada ham ishlaydi
+WEEK = "week"
+
 _DELTAS = {
     "1w": timedelta(days=7),
     "1m": relativedelta(months=1),
@@ -26,8 +30,8 @@ _DELTAS = {
 }
 
 PERIOD_LABELS = {
-    "uz": {"1w": "1 hafta", "1m": "1 oy", "3m": "3 oy", "6m": "6 oy", "1y": "1 yil", "life": "umrbod"},
-    "ru": {"1w": "1 неделя", "1m": "1 месяц", "3m": "3 месяца", "6m": "6 месяцев", "1y": "1 год", "life": "бессрочно"},
+    "uz": {"1w": "1 hafta", "week": "1 hafta", "1m": "1 oy", "3m": "3 oy", "6m": "6 oy", "1y": "1 yil", "life": "umrbod"},
+    "ru": {"1w": "1 неделя", "week": "1 неделя", "1m": "1 месяц", "3m": "3 месяца", "6m": "6 месяцев", "1y": "1 год", "life": "бессрочно"},
 }
 
 # Muddat tugashidan qancha oldin ogohlantiriladi

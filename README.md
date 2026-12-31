@@ -196,3 +196,23 @@ Railway → bot xizmati → Variables: `MOBILE_API=1`; Settings → Networking �
 tushmaydi. O'z jadvallari bor (`app_*`), bot foydalanuvchilariga yozmaydi; undagi xato botni to'xtatmaydi.
 Dastur ochilganda sayt qayta tekshiriladi; Premium'dagilarning jadvali kunduzi har soatda fonda ham tekshiriladi.
 Botda pullik muddati bor talaba (bir xil login) dasturda ham Premium bo'ladi. Dasturning kodi alohida repository'da.
+
+### Push (`push.py`)
+
+Variables: `FIREBASE_KEY` — Firebase → Project settings → Service accounts → «Generate new private key» faylining TO'LIQ matni. Maxfiy: GitHub'ga yuklanmaydi.
+Jadval o'zgarsa, admin yozsa yoki obuna o'zgarsa, server telefonni matnsiz xabar bilan uyg'otadi; ilova jadvalni o'zi oladi, xabarni ko'rsatadi va
+eslatmalarni ko'chiradi. Kalit bo'lmasa, ilova avvalgidek o'zi ~30 daqiqada bir tekshiradi. Holati: «📱 Ilova» → «📊 Statistika».
+
+### Ilovani boshqarish
+
+Botda «🛠 Admin panel» → «📱 Ilova» (`app_admin.py`): foydalanuvchilar, qidirish, Premium berish/tugatish, statistika, murojaatlar.
+Talaba ilovada Telegram'ini aytmaydi: uni saytdagi ismi, logini va guruhidan taniysiz; shu login botga ham ulangan bo'lsa, Telegram'i ham chiqadi.
+Ilovadan kelgan xabar sizga Telegram'da keladi: unga «Reply» qiling yoki «↩️ Javob berish» ni bosing, javob ilovaga boradi (faqat matn).
+Obuna bitta va ikki tomonga ishlaydi: botda yoki ilovada olingan muddat shu universitet logini bilan ikkalasida ham ochiladi, bir joyda tugatilsa, ikkalasida tugaydi. Botda boshqa login ulansa, ilovadan kelgan muddat qaytarib olinadi. Bepul haftalar alohida.
+
+### Ilovaning ichidagi admin panel (`mobile_admin.py`)
+
+1. Botda «🛠 Admin panel» → «📱 Ilova» → «🔑 Ilovadagi admin panel» → «Kod olish».
+2. Ilovada Sozlamalar → eng pastdagi «Norasmiy dastur, sinov versiyasi» yozuvini 5 marta bosing → kodni kiriting.
+
+Kod 10 daqiqa, bir marta ishlaydi; faqat o'sha telefon admin bo'ladi. Telefon yo'qolsa, o'sha joyda «🚫 Hamma telefondan ruxsatni olish».

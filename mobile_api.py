@@ -27,12 +27,14 @@ from datetime import date, datetime, timedelta
 from aiohttp import web
 from bs4 import BeautifulSoup
 
+import access
 import changes as change_rules
 import database
 import moodle_portal
 import monitoring
 import portal
 import portal_http
+import push
 from schedule import TZ, day_index, lesson_bounds, lesson_title_and_teacher, parse_schedule
 from security import decrypt_text, encrypt_text
 
@@ -48,10 +50,16 @@ RESULTS_MINUTES = 30
 LOGIN_FAILS = 5
 LOGIN_FAILS_IP = 30
 LOGIN_WINDOW_MINUTES = 30
+MESSAGE_LIMIT = 2000          # adminga yoziladigan bitta xabar uzunligi (belgi)
+MESSAGES_PER_HOUR = 20
 SITE_TIMEOUT = 75
 
 _locks = {}                   # user_id -> Lock: bitta talaba uchun saytga bir vaqtda bitta kirish
 _site_slots = asyncio.Semaphore(5)
+OWNER_ID = int(os.getenv("OWNER_ID") or 0)
+DEFAULT_PRICES = {"1m": 15000, "3m": 39000, "6m": 69000, "1y": 119000}
+notify_bot = None             # main.py qo'yadi: (telegram_id, til, tugash vaqti yoki None) — botda ochildi / tugadi
+notify_admin = None           # main.py qo'yadi: talaba xabarini adminga Telegram orqali yetkazadi
 
 
 SCHEMA = """
@@ -81,11 +89,64 @@ CREATE TABLE IF NOT EXISTS app_trials (
     login_hash TEXT PRIMARY KEY,
     trial_until TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS app_paid (
+    login_hash TEXT PRIMARY KEY,
+    paid_until TIMESTAMPTZ NOT NULL,
+    user_id BIGINT
+);
+ALTER TABLE app_paid ADD COLUMN IF NOT EXISTS user_id BIGINT;
+ALTER TABLE app_paid ADD COLUMN IF NOT EXISTS site TEXT;
+ALTER TABLE app_paid ADD COLUMN IF NOT EXISTS period TEXT;
+-- Obunasi SHU LOGINDAN kelgan Telegram'lar (ilovadan yoki o'sha login ulangan boshqa Telegram'dan).
+-- old_* va extra — o'zining muddati: botda boshqa login ulansa, faqat shu qoladi
+CREATE TABLE IF NOT EXISTS app_bot_terms (
+    telegram_id BIGINT PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE,
+    until TIMESTAMPTZ NOT NULL,
+    old_status TEXT NOT NULL,
+    old_until TIMESTAMPTZ,
+    old_period TEXT,
+    extra INTERVAL NOT NULL DEFAULT INTERVAL '0'
+);
+ALTER TABLE app_bot_terms ADD COLUMN IF NOT EXISTS extra INTERVAL NOT NULL DEFAULT INTERVAL '0';
+-- Botdagi bepul hafta ham loginga bir marta: yangi Telegram ochib, o'sha login bilan qayta olinmaydi
+CREATE TABLE IF NOT EXISTS app_bot_trials (login_hash TEXT PRIMARY KEY, until TIMESTAMPTZ NOT NULL);
+-- Botda oxirgi marta qaysi login ulangan: obuna bitta, ilovada ham shu orqali ishlaydi.
+-- Talaba botdan chiqsa yoki botni o'chirsa ham bog'lanish qoladi (faqat login izi, parolsiz).
+CREATE TABLE IF NOT EXISTS app_bot_links (
+    site TEXT NOT NULL,
+    telegram_id BIGINT NOT NULL,
+    login_hash TEXT NOT NULL,
+    PRIMARY KEY (site, telegram_id)
+);
+CREATE INDEX IF NOT EXISTS app_bot_links_login ON app_bot_links (login_hash);
+CREATE TABLE IF NOT EXISTS app_messages (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    from_admin BOOLEAN NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    seen_at TIMESTAMPTZ
+);
+ALTER TABLE app_messages ADD COLUMN IF NOT EXISTS broadcast BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS app_messages_user ON app_messages (user_id, id);
 CREATE TABLE IF NOT EXISTS app_tokens (
     token_hash TEXT PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE app_tokens ADD COLUMN IF NOT EXISTS push_token TEXT;
+CREATE TABLE IF NOT EXISTS app_admins (
+    token_hash TEXT PRIMARY KEY REFERENCES app_tokens(token_hash) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS app_admin_code (
+    id INT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    attempts INT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS app_blocked (login_hash TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS app_results (
     user_id BIGINT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
     data JSONB NOT NULL,
@@ -187,8 +248,17 @@ def _week_days(schedule, monday, site):
     return days
 
 
-def _fetch_kiu_sync(username, password, lang):
-    """Bitta kirish bilan ikki hafta."""
+def parse_name(profile_html):
+    """Profil sahifasidan faqat ism va familiya (boshqa shaxsiy ma'lumotlar olinmaydi)."""
+
+    page = BeautifulSoup(profile_html, "html.parser")
+    fields = [page.select_one(selector) for selector in ("#first_name", "#last_name")]
+
+    return " ".join(filter(None, ((field.get("value") or "").strip() for field in fields if field)))[:100]
+
+
+def _fetch_kiu_sync(username, password, lang, with_name=False):
+    """Bitta kirish bilan ikki hafta (kerak bo'lsa ism ham: admin talabani shundan taniydi)."""
 
     opener = portal_http._new_opener()
     current = portal_http._login_sync(opener, username, password, lang)
@@ -198,22 +268,32 @@ def _fetch_kiu_sync(username, password, lang):
     except OSError:
         following = None
 
-    return current, following
+    name = None
+
+    if with_name:
+        try:
+            name = parse_name(portal_http._open(opener, f"{portal_http.BASE_URL}/uz/profile/my"))
+        except Exception as error:
+            logger.info("Dastur: ism o'qilmadi: %s", type(error).__name__)   # jadvalga xalaqit bermaydi
+
+    return current, following, name
 
 
-async def fetch_uz(username, password, lang):
+async def fetch_uz(username, password, lang, extra):
     monday = _monday(_now().date())
 
     if portal.site_is_down():
         raise ApiError(503, "site_down")
 
     try:
-        current, following = await asyncio.to_thread(_fetch_kiu_sync, username, password, lang)
+        current, following, name = await asyncio.to_thread(
+            _fetch_kiu_sync, username, password, lang, "name" not in extra
+        )
         portal._note_site(True)
     except portal_http.HttpLoginFailed:
         # Parol xatosini aynan shu yo'l aniqlaydi (kerak bo'lsa brauzer bilan)
         try:
-            current, following = await portal.get_portal_schedule(username, password, lang), None
+            current, following, name = await portal.get_portal_schedule(username, password, lang), None, None
         except portal.PortalAuthenticationError as error:
             raise WrongPassword from error
 
@@ -225,7 +305,7 @@ async def fetch_uz(username, password, lang):
         except ValueError:
             logger.warning("Dastur: keyingi hafta sahifasi o'qilmadi")
 
-    return days, {}
+    return days, extra if name is None else {**extra, "name": name}
 
 
 async def fetch_ru(username, password, lang, extra):
@@ -241,7 +321,8 @@ async def fetch_ru(username, password, lang, extra):
 
         if not extra.get("calendar_ids"):
             info, events = await moodle_portal.connect(username, password, now)
-            extra = {"calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"])}
+            extra = {"calendar_ids": info["calendar_ids"], "group": ", ".join(g["name"] for g in info["groups"]),
+                     "name": (info.get("full_name") or "")[:100]}
     except moodle_portal.MoodleAuthenticationError as error:
         raise WrongPassword from error
 
@@ -260,7 +341,7 @@ async def fetch_site(site, username, password, lang, extra=None):
         try:
             async with asyncio.timeout(SITE_TIMEOUT):
                 if site == "uz":
-                    return await fetch_uz(username, password, lang)
+                    return await fetch_uz(username, password, lang, dict(extra or {}))
 
                 return await fetch_ru(username, password, lang, dict(extra or {}))
         except (WrongPassword, ApiError):
@@ -436,50 +517,317 @@ def build_results(pages, today):
 # 4. BAZA
 # ==========================================
 
+FOREVER = datetime(2126, 1, 1, tzinfo=TZ)
+
+# Botdagi amaldagi PULLIK muddat (bepul hafta — 1w — hisobga olinmaydi; umrbod — FOREVER).
+# Botni tark etgan (left) yoki qaytgan (pending) talabaning to'langan kunlari ham saqlanadi.
+_BOT_TERM = """(b.access_period IS DISTINCT FROM '1w' AND (b.access_until IS NULL OR b.access_until > NOW())
+    AND (b.status = 'approved' OR (b.status IN ('left', 'pending') AND b.access_period IS NOT NULL)))"""
+# Har safar bazadan jonli o'qiladi: botda uzaysa — ilovada ham uzayadi, tugasa — tugaydi
+_FOREVER = "'2126-01-01 00:00:00+05'::timestamptz"
+# Shu Telegram'ning O'ZIGA berilgan muddat (boshqasidan o'tgani emas): obuna faqat manbadan tarqaladi, zanjir bo'lmaydi
+_OWN = f"""(CASE
+    WHEN t.telegram_id IS NULL THEN CASE WHEN {_BOT_TERM} THEN COALESCE(b.access_until, {_FOREVER}) END
+    WHEN b.status NOT IN ('approved', 'left', 'pending') THEN NULL
+    WHEN COALESCE(b.access_until, {_FOREVER}) > GREATEST(t.until, NOW()) THEN COALESCE(b.access_until, {_FOREVER})
+    WHEN t.old_status = 'approved' AND t.old_period IS DISTINCT FROM '1w' AND t.old_until > NOW() THEN t.old_until
+END)"""
+_BOT_UNTIL = f"""(SELECT MAX({_OWN})
+    FROM app_accounts ba JOIN app_bot_links l ON l.site = ba.site AND l.login_hash = ba.login_hash
+    JOIN users b ON b.telegram_id = l.telegram_id LEFT JOIN app_bot_terms t ON t.telegram_id = b.telegram_id
+    WHERE ba.user_id = u.id)"""
+_USER = f"SELECT u.*, {_BOT_UNTIL} AS bot_until FROM app_users u WHERE u.id = $1"
+
+_link_cache = {}       # shifrlangan login -> izi (har safar qayta ochilmasin)
+
+
 async def prepare():
     async with database.pool.acquire() as conn:
-        await conn.execute(SCHEMA)
+        async with conn.transaction():
+            old = await conn.fetchval(
+                "SELECT to_regclass('app_users') IS NOT NULL AND to_regclass('app_bot_links') IS NULL"
+            )
+            trials = await conn.fetchval("SELECT to_regclass('app_bot_trials') IS NULL")
+            await conn.execute(SCHEMA)
+
+            if old:
+                # Avval botdagi muddat premium_until ga nusxalanardi; endi u jonli o'qiladi, nusxasi kerak emas
+                await conn.execute("""
+                    UPDATE app_users u SET premium_until = (
+                        SELECT MAX(p.paid_until) FROM app_paid p JOIN app_accounts a ON a.login_hash = p.login_hash
+                        WHERE a.user_id = u.id
+                    )
+                """)
+
+    await sync_bot_links()
+
+    if trials:      # avvaldan ulanganlar bepul haftasini olgan
+        await database.pool.execute("""
+            INSERT INTO app_bot_trials (login_hash, until)
+            SELECT l.login_hash, MIN(CASE WHEN b.access_period = '1w' THEN COALESCE(b.access_until, NOW()) ELSE NOW() END)
+            FROM app_bot_links l JOIN users b ON b.telegram_id = l.telegram_id GROUP BY 1 ON CONFLICT DO NOTHING
+        """)
 
 
-async def bot_premium_until(site, username):
-    """
-    Shu login bilan BOTDA pullik muddati bor talaba dasturda ham Premium: ikki marta to'lamaydi.
-    (Bepul hafta — 1w — hisobga olinmaydi.) Umrbod — 100 yil.
-    """
+async def sync_bot_links():
+    """Botga hozir ulangan loginlarni eslab qoladi (kirishda, admin ochganda va fonda har 2 daqiqada)."""
 
-    table = "student_credentials" if site == "uz" else "moodle_accounts"
-    rows = await database.pool.fetch(f"""
-        SELECT c.encrypted_username, u.access_until
-        FROM {table} c JOIN users u ON u.telegram_id = c.telegram_id
-        WHERE u.status = 'approved' AND u.access_period IS DISTINCT FROM '1w'
-          AND (u.access_until IS NULL OR u.access_until > NOW())
+    global _link_cache
+
+    rows = await database.pool.fetch("""
+        SELECT 'uz' AS site, telegram_id, encrypted_username FROM student_credentials
+        UNION ALL SELECT 'ru', telegram_id, encrypted_username FROM moodle_accounts
     """)
-    wanted, best = username.strip().lower(), None
+    cache, links = {}, []
 
     for row in rows:
-        try:
-            if decrypt_text(row["encrypted_username"]).strip().lower() != wanted:
+        key = (row["site"], row["encrypted_username"])
+        login_hash = _link_cache.get(key)
+
+        if login_hash is None:
+            try:
+                login_hash = _login_hash(row["site"], decrypt_text(row["encrypted_username"]))
+            except (RuntimeError, ValueError):
                 continue
-        except (RuntimeError, ValueError):
-            continue
 
-        until = row["access_until"] or _now() + timedelta(days=36500)
-        best = max(best, until) if best else until
+        cache[key] = login_hash
+        links.append((row["site"], row["telegram_id"], login_hash))
 
-    return best
+    _link_cache = cache
+
+    await database.pool.execute("""
+        INSERT INTO app_bot_links (site, telegram_id, login_hash)
+        SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::text[])
+        ON CONFLICT (site, telegram_id) DO UPDATE SET login_hash = EXCLUDED.login_hash
+        WHERE app_bot_links.login_hash <> EXCLUDED.login_hash
+    """, *([link[index] for link in links] for index in range(3)))
+    await database.pool.execute(
+        "DELETE FROM app_bot_links l WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.telegram_id = l.telegram_id)"
+    )
+
+
+async def sync_terms():
+    """
+    Obuna LOGINGA tegishli: ilovada yoki bitta Telegram'da olingani o'sha login ulangan barcha Telegram'larda ochiladi
+    (ilova botdagini o'zi jonli o'qiydi, _BOT_UNTIL). Telegram boshqa loginga o'tsa, begona obuna qaytarib olinadi.
+    """
+
+    await sync_bot_links()
+    notices = []
+
+    async with _lock("terms"), database.pool.acquire() as conn:
+        async with conn.transaction():
+            # Muddati o'zi tugagan bog'lanish kerak emas (keyin berilgan yangi muddat — Telegram'ning o'ziniki)
+            await conn.execute("DELETE FROM app_bot_terms WHERE until <= NOW()")
+            users = await conn.fetch(f"""
+                SELECT b.telegram_id, b.status, b.language, b.access_until, b.access_period, {_OWN} AS own,
+                       t.until, t.old_status, t.old_until, t.old_period, t.extra
+                FROM users b LEFT JOIN app_bot_terms t ON t.telegram_id = b.telegram_id
+                WHERE t.telegram_id IS NOT NULL OR EXISTS (SELECT 1 FROM app_bot_links l WHERE l.telegram_id = b.telegram_id)
+                ORDER BY b.telegram_id FOR UPDATE OF b
+            """)
+            logins, sources = {}, {}
+
+            for row in await conn.fetch("SELECT telegram_id, login_hash FROM app_bot_links"):
+                logins.setdefault(row["telegram_id"], []).append(row["login_hash"])
+
+            for row in await conn.fetch("SELECT login_hash, paid_until, period FROM app_paid WHERE paid_until > NOW()"):
+                sources.setdefault(row["login_hash"], []).append((row["paid_until"], row["period"], None))
+
+            for user in users:
+                if user["own"]:
+                    for login_hash in logins.get(user["telegram_id"], ()):
+                        sources.setdefault(login_hash, []).append((user["own"], user["access_period"], user["telegram_id"]))
+
+            for user in users:
+                if user["telegram_id"] != OWNER_ID:
+                    offers = [source for login_hash in logins.get(user["telegram_id"], ())
+                              for source in sources.get(login_hash, ()) if source[2] != user["telegram_id"]]
+                    until, period, _ = max(offers, key=lambda source: source[0], default=(None, None, None))
+                    notice = await _apply_term(conn, dict(user), until, period)
+                    notices += [notice] if notice else []
+
+    for notice in notices if notify_bot else ():
+        try:
+            await notify_bot(*notice)
+        except Exception:
+            logger.warning("Dastur: obuna haqida botda xabar yuborilmadi: %s", notice[0])
+
+
+async def _apply_term(conn, user, until, paid_period):
+    """Bitta Telegram: loginidagi obunani (until) beradi yoki kelgan manbasi yo'qolgan bo'lsa qaytarib oladi."""
+
+    target, now, given = user["telegram_id"], _now(), user["until"]
+    current = user["access_until"] or (FOREVER if user["access_period"] != "1w" else now)
+    closed = False
+
+    if given and (until is None or until < given - timedelta(minutes=1)):
+        await conn.execute("DELETE FROM app_bot_terms WHERE telegram_id = $1", target)
+
+        if user["status"] in ("approved", "left") and current > now:
+            # O'zining avvalgi muddati va keyin botda qo'shilgan kunlari qoladi
+            own = user["old_until"] if user["old_status"] == "approved" and user["old_until"] else now
+            current = max(own, now) + user["extra"] + max(timedelta(0), current - given)
+            closed = current <= now
+            period = user["old_period"] or "1m"
+            await conn.execute("""
+                UPDATE users SET access_until = $2, access_period = $3, updated_at = NOW(),
+                    status = CASE WHEN status = 'approved' AND $4 THEN 'expired' ELSE status END
+                WHERE telegram_id = $1
+            """, target, current, period, closed)
+            closed = closed and user["status"] == "approved"
+            user.update(access_until=current, access_period=period, status="expired" if closed else user["status"])
+
+        user.update(until=None, extra=timedelta(0))
+
+    if until and user["status"] in ("approved", "expired") and (user["status"] == "expired" or until > current):
+        forever = until > now + timedelta(days=3650)
+        period = "life" if forever else paid_period or "1m"
+
+        if period == "1w":
+            period = "week"       # admin bergan bir hafta — obuna, bepul sinov haftasi emas (access.WEEK)
+
+        extra = max(timedelta(0), current - user["until"]) if user["until"] else timedelta(0)
+        await conn.execute("""
+            INSERT INTO app_bot_terms (telegram_id, until, old_status, old_until, old_period) VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (telegram_id) DO UPDATE SET until = EXCLUDED.until, extra = app_bot_terms.extra + $6
+        """, target, until, user["status"], user["access_until"], user["access_period"], extra)
+        await conn.execute("""
+            UPDATE users SET status = 'approved', access_until = $2, access_period = $3,
+                expiry_warned = FALSE, updated_at = NOW() WHERE telegram_id = $1
+        """, target, None if forever else until, period)
+
+        return target, user["language"], until
+
+    return (target, user["language"], None) if closed else None
+
+
+async def claim_bot_trial(telegram_id):
+    """
+    Botda bepul hafta endigina boshlangan (yoki shu hafta ichida ikkinchi sayt ulangan): u loginga bir marta beriladi.
+    Login avval boshqa Telegram'da ishlatgan bo'lsa, o'sha hafta davom etadi yoki tugagan bo'ladi.
+    Qaytaradi: tugash vaqti; None — bu bepul hafta emas.
+    """
+
+    await sync_bot_links()
+
+    async with _lock("terms"), database.pool.acquire() as conn:
+        async with conn.transaction():
+            user = await conn.fetchrow("SELECT * FROM users WHERE telegram_id = $1 FOR UPDATE", telegram_id)
+
+            if not user or user["status"] != "approved" or user["access_period"] != "1w" or not user["access_until"]:
+                return None
+
+            until = user["access_until"]
+
+            for row in await conn.fetch("SELECT login_hash FROM app_bot_links WHERE telegram_id = $1", telegram_id):
+                until = min(until, await conn.fetchval("""
+                    INSERT INTO app_bot_trials (login_hash, until) VALUES ($1, $2)
+                    ON CONFLICT (login_hash) DO UPDATE SET until = app_bot_trials.until RETURNING until
+                """, row["login_hash"], user["access_until"]))
+
+            if until < user["access_until"]:
+                await conn.execute("""
+                    UPDATE users SET access_until = $2, updated_at = NOW(),
+                        status = CASE WHEN $2 <= NOW() THEN 'expired' ELSE status END WHERE telegram_id = $1
+                """, telegram_id, until)
+
+    return until
+
+
+async def end_terms(telegram_id=None, user_id=None):
+    """
+    Admin obunani tugatdi (botdan yoki ilovadan): shu login(lar)dagi hamma Telegram va ilova hisobida birga tugaydi.
+    Qaytaradi: botda muddati tugatilganlar [(telegram_id, til)] — xabar yuborish uchun. Egasiniki tugamaydi.
+    """
+
+    await sync_bot_links()
+
+    async with _lock("terms"), database.pool.acquire() as conn:
+        async with conn.transaction():
+            hashes = {row["login_hash"] for row in await conn.fetch("""
+                SELECT login_hash FROM app_bot_links WHERE telegram_id = $1
+                UNION SELECT login_hash FROM app_accounts WHERE user_id = $2
+            """, telegram_id, user_id)}
+            users = [row["user_id"] for row in await conn.fetch(
+                "SELECT DISTINCT user_id FROM app_accounts WHERE login_hash = ANY($1::text[])", list(hashes)
+            )]
+            users = list({*users, *([user_id] if user_id else [])})
+            hashes |= {row["login_hash"] for row in await conn.fetch(
+                "SELECT login_hash FROM app_accounts WHERE user_id = ANY($1::bigint[])", users
+            )}
+            people = [row["telegram_id"] for row in await conn.fetch(
+                "SELECT DISTINCT telegram_id FROM app_bot_links WHERE login_hash = ANY($1::text[])", list(hashes)
+            )]
+            people = [person for person in {*people, *([telegram_id] if telegram_id else [])} if person != OWNER_ID]
+
+            await _end_terms(conn, users, hashes)
+            await conn.execute("DELETE FROM app_bot_terms WHERE telegram_id = ANY($1::bigint[])", people)
+            await conn.execute("""
+                UPDATE app_bot_trials SET until = LEAST(until, NOW()) WHERE login_hash = ANY($1::text[])
+            """, list(hashes))
+            # Botni tark etgan yoki qaytishini kutayotganlar: holati o'zgarmaydi, qolgan kunlari o'chadi
+            await conn.execute("""
+                UPDATE users SET access_until = NOW() WHERE telegram_id = ANY($1::bigint[]) AND status IN ('left', 'pending')
+                    AND access_period IS NOT NULL AND (access_until IS NULL OR access_until > NOW())
+            """, people)
+
+            ended = [(row["telegram_id"], row["language"]) for row in await conn.fetch("""
+                UPDATE users SET status = 'expired', access_until = NOW(), expiry_warned = TRUE, trial_closed = TRUE,
+                    updated_at = NOW()
+                WHERE telegram_id = ANY($1::bigint[]) AND status = 'approved' RETURNING telegram_id, COALESCE(language, 'uz') AS language
+            """, people)]
+
+    await push.notify(users)      # ilovadagi obunali eslatmalar ham to'xtasin
+
+    return ended
+
+
+async def wake_app(telegram_id):
+    """Botda muddat berildi: shu login ilovada ham bo'lsa, telefon obunali eslatmalarni darhol rejalashtiradi."""
+
+    await push.notify([row["user_id"] for row in await database.pool.fetch("""
+        SELECT DISTINCT a.user_id FROM app_accounts a
+        JOIN app_bot_links l ON l.site = a.site AND l.login_hash = a.login_hash WHERE l.telegram_id = $1
+    """, telegram_id)])
+
+
+async def _end_terms(conn, users, hashes=()):
+    await conn.execute("""
+        UPDATE app_users SET premium_until = NULL, trial_until = LEAST(trial_until, NOW()) WHERE id = ANY($1::bigint[])
+    """, users)
+    hashes = [*hashes, *(row["login_hash"] for row in await conn.fetch(
+        "SELECT login_hash FROM app_accounts WHERE user_id = ANY($1::bigint[])", users
+    ))]
+    # user_id: hozir uzib qo'yilgan sayt qayta ulanganda ham muddat tiklanmasin
+    await conn.execute(
+        "DELETE FROM app_paid WHERE login_hash = ANY($1::text[]) OR user_id = ANY($2::bigint[])", hashes, users
+    )
+    await conn.execute(
+        "UPDATE app_trials SET trial_until = LEAST(trial_until, NOW()) WHERE login_hash = ANY($1::text[])", hashes
+    )
+
+
+def paid_until(user):
+    """Pullik tugash vaqti: ilovada berilgani yoki botdagi obuna — qaysi biri kechroq. Yo'q bo'lsa None."""
+
+    return max((value for value in (user["premium_until"], user["bot_until"]) if value and value > _now()), default=None)
+
+
+async def prices():
+    saved = await database.pool.fetchval("SELECT value FROM app_settings WHERE key = 'prices'")
+
+    return {**DEFAULT_PRICES, **(_json(saved) if saved else {})}
 
 
 def is_premium(user):
-    now = _now()
-
-    return user["trial_until"] > now or bool(user["premium_until"] and user["premium_until"] > now)
+    return user["trial_until"] > _now() or paid_until(user) is not None
 
 
 async def save_login(user_id, site, username, password, lang, days, extra):
     """Muvaffaqiyatli kirish: hammasi bitta tranzaksiyada. Shu login avval ulangan bo'lsa — o'sha hisobga kiradi."""
 
     login_hash = _login_hash(site, username)
-    bot_until = await bot_premium_until(site, username)
 
     async with database.pool.acquire() as conn:
         async with conn.transaction():
@@ -497,6 +845,9 @@ async def save_login(user_id, site, username, password, lang, days, extra):
                 RETURNING trial_until
             """, login_hash, _now() + timedelta(days=TRIAL_DAYS))
 
+            # Admin bergan (keyin to'langan) muddat ham: hisob o'chirilib, qayta ochilsa yo'qolmaydi
+            paid = await conn.fetchval("SELECT paid_until FROM app_paid WHERE login_hash = $1", login_hash)
+
             if user_id is None:
                 user_id = await conn.fetchval(
                     "INSERT INTO app_users (lang, trial_until) VALUES ($1, $2) RETURNING id", lang, trial
@@ -510,7 +861,7 @@ async def save_login(user_id, site, username, password, lang, days, extra):
                     trial_until = LEAST(trial_until, $3),
                     premium_until = GREATEST(premium_until, $4)
                 WHERE id = $1
-            """, user_id, lang, trial, bot_until)
+            """, user_id, lang, trial, paid)
             await conn.execute("""
                 INSERT INTO app_accounts (user_id, site, login_hash, encrypted_username, encrypted_password,
                                           extra, days, fetched_at, checked_at)
@@ -522,8 +873,32 @@ async def save_login(user_id, site, username, password, lang, days, extra):
             """, user_id, site, login_hash, encrypt_text(username), encrypt_text(password),
                 json.dumps(extra), json.dumps(days, ensure_ascii=False))
 
+            # Pullik muddat hisob bilan yuradi: har bir sayt bo'yicha faqat HOZIR ulangan login pullik hisoblanadi
+            premium = await conn.fetchval(
+                "SELECT premium_until FROM app_users WHERE id = $1 AND premium_until > NOW()", user_id
+            )
+
+            if premium:
+                period = await conn.fetchval(
+                    "SELECT period FROM app_paid WHERE user_id = $1 OR login_hash = $2 ORDER BY paid_until DESC LIMIT 1",
+                    user_id, login_hash,
+                )
+                await conn.execute(
+                    "DELETE FROM app_paid WHERE user_id = $1 AND site = $2 AND login_hash <> $3", user_id, site, login_hash
+                )
+                await conn.execute("""
+                    INSERT INTO app_paid (login_hash, paid_until, user_id, site, period) VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT (login_hash) DO UPDATE SET paid_until = EXCLUDED.paid_until, user_id = EXCLUDED.user_id,
+                        site = EXCLUDED.site, period = EXCLUDED.period
+                """, login_hash, premium, user_id, site, period)
+
             token = secrets.token_urlsafe(32)
             await conn.execute("INSERT INTO app_tokens (token_hash, user_id) VALUES ($1, $2)", _digest(token), user_id)
+
+    try:
+        await sync_terms()           # botda hozirgina ulangan bo'lsa, obunasi darhol ko'rinsin
+    except Exception:
+        logger.exception("Dastur: botdagi loginlar bilan solishtirilmadi")
 
     return user_id, token
 
@@ -532,7 +907,7 @@ def _lock(user_id):
     return _locks.setdefault(user_id, asyncio.Lock())
 
 
-async def refresh_account(user_id, site, max_age_seconds):
+async def refresh_account(user_id, site, max_age_seconds, phone=None):
     """Bitta saytni yangilaydi va o'zgarishlarni yozadi. Sayt o'qilmasa, saqlangan jadval joyida qoladi."""
 
     async with _lock((user_id, site)):
@@ -583,9 +958,22 @@ async def refresh_account(user_id, site, max_age_seconds):
                             user_id, day, json.dumps(data, ensure_ascii=False),
                         )
 
+        if updated and (found or _plan(old) != _plan(days)):
+            # Telefon xabarni o'zi ko'rsatadi va eslatmalarini yangi vaqtga ko'chiradi (so'ragan telefon javobdan biladi)
+            await push.notify([user_id], urgent=bool(found), skip=phone)
+
+
+def _plan(days):
+    """Eslatmalarga ta'sir qiladigan qismi: qaysi kuni, soat nechada, qaysi dars."""
+
+    today = _now().date().isoformat()
+
+    return {key: [(lesson.get("time"), lesson.get("title")) for lesson in day["lessons"]]
+            for key, day in days.items() if key >= today and day["lessons"]}
+
 
 async def build_state(user_id):
-    user = await database.pool.fetchrow("SELECT * FROM app_users WHERE id = $1", user_id)
+    user = await database.pool.fetchrow(_USER, user_id)
     accounts = await database.pool.fetch("SELECT * FROM app_accounts WHERE user_id = $1 ORDER BY site DESC", user_id)
     premium = is_premium(user)
     days = {}
@@ -610,13 +998,17 @@ async def build_state(user_id):
         WHERE user_id = $1 AND created_at > NOW() - INTERVAL '3 days' ORDER BY id DESC LIMIT 20
     """, user_id) if premium else []
 
-    until = max(filter(None, (user["trial_until"], user["premium_until"])))
+    unread = await database.pool.fetchrow(
+        "SELECT COUNT(*) AS count, COALESCE(MAX(id), 0) AS last FROM app_messages "
+        "WHERE user_id = $1 AND from_admin AND seen_at IS NULL", user_id
+    )
+    until = max(user["trial_until"], paid_until(user) or user["trial_until"])
 
     return {
         "now": _now().isoformat(),
         "lang": user["lang"],
         "premium": premium,
-        "trial": premium and not (user["premium_until"] and user["premium_until"] > _now()),
+        "trial": premium and paid_until(user) is None,
         "until": until.isoformat() if premium else None,
         "sites": [{
             "site": account["site"],
@@ -632,6 +1024,8 @@ async def build_state(user_id):
             {"id": row["id"], "day": row["day"].isoformat(), "at": row["created_at"].isoformat(), **_json(row["data"])}
             for row in rows
         ],
+        "messages": {"unread": unread["count"], "last": unread["last"]},
+        "prices": await prices(),
     }
 
 
@@ -692,10 +1086,37 @@ async def login(request):
         await database.pool.executemany("INSERT INTO app_login_failures (key) VALUES ($1)", [(key,) for key in keys])
         raise ApiError(403, "wrong_password")
 
+    if await database.pool.fetchval("SELECT TRUE FROM app_blocked WHERE login_hash = $1", _login_hash(site, username)):
+        raise ApiError(403, "blocked")
+
     user_id, token = await save_login(user_id, site, username, password, lang, days, extra)
     logger.info("Dastur: %s sayti ulandi. ID: %s", site, user_id)
 
-    return web.json_response({"token": token, "state": await build_state(user_id)})
+    # Admin telefonida ikkinchi sayt ulansa (yangi token), admin ruxsati saqlanadi
+    old = request.headers.get("Authorization", "")[7:].strip()
+
+    if old:
+        await database.pool.execute(
+            "UPDATE app_admins SET token_hash = $1 WHERE token_hash = $2",
+            _digest(token), _digest(old),
+        )
+
+    return web.json_response({"token": token, "state": await _state_for(user_id, _digest(token))})
+
+
+async def _state_for(user_id, token_hash):
+    """Talaba holati; admin telefonida javob kutayotganlar soni ham."""
+
+    result = await build_state(user_id)
+
+    if await database.pool.fetchval("SELECT TRUE FROM app_admins WHERE token_hash = $1", token_hash):
+        row = await database.pool.fetchrow(f"""
+            SELECT (SELECT COUNT(*) FROM app_users u WHERE {_WAITING}) AS waiting,
+                   (SELECT COALESCE(MAX(id), 0) FROM app_messages WHERE NOT from_admin) AS last
+        """)
+        result["admin"] = {"waiting": row["waiting"], "last": row["last"]}
+
+    return result
 
 
 async def state(request):
@@ -708,14 +1129,33 @@ async def state(request):
     )
 
     if request.query.get("refresh") == "1":
-        await asyncio.gather(*(refresh_account(user_id, site, FRESH_SECONDS) for site in SITES))
+        phone = _digest(request.headers["Authorization"][7:].strip())
+        await asyncio.gather(*(refresh_account(user_id, site, FRESH_SECONDS, phone) for site in SITES))
 
-    return web.json_response(await build_state(user_id))
+    return web.json_response(await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip())))
+
+
+async def push_token(request):
+    """Ilova shu telefonning Firebase manzilini beradi."""
+
+    await _user(request)
+
+    try:
+        value = (await request.json())["token"]
+    except (ValueError, KeyError, TypeError):
+        raise ApiError(400, "bad_request")
+
+    if not isinstance(value, str) or not re.fullmatch(r"[\w:.%-]{20,1000}", value):
+        raise ApiError(400, "bad_request")
+
+    await push.save_token(_digest(request.headers["Authorization"][7:].strip()), value)
+
+    return web.json_response({"ok": True})
 
 
 async def results(request):
     user_id = await _user(request)
-    user = await database.pool.fetchrow("SELECT * FROM app_users WHERE id = $1", user_id)
+    user = await database.pool.fetchrow(_USER, user_id)
 
     if not is_premium(user):
         raise ApiError(402, "premium")
@@ -782,7 +1222,63 @@ async def remove_site(request):
     if site == "uz":
         await database.pool.execute("DELETE FROM app_results WHERE user_id = $1", user_id)
 
-    return web.json_response(await build_state(user_id))
+    return web.json_response(await _state_for(user_id, _digest(request.headers["Authorization"][7:].strip())))
+
+
+async def _messages(user_id):
+    """Oxirgi 100 ta xabar; talaba ochgani uchun admin javoblari o'qilgan bo'ladi."""
+
+    await database.pool.execute(
+        "UPDATE app_messages SET seen_at = NOW() WHERE user_id = $1 AND from_admin AND seen_at IS NULL", user_id
+    )
+    rows = await database.pool.fetch(
+        "SELECT id, from_admin, body, created_at FROM app_messages WHERE user_id = $1 ORDER BY id DESC LIMIT 100", user_id
+    )
+
+    return {"messages": [
+        {"id": row["id"], "admin": row["from_admin"], "text": row["body"], "at": row["created_at"].isoformat()}
+        for row in reversed(rows)
+    ]}
+
+
+async def messages(request):
+    return web.json_response(await _messages(await _user(request)))
+
+
+async def send_message(request):
+    user_id = await _user(request)
+
+    try:
+        text = (await request.json())["text"].strip().replace("\x00", "")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ApiError(400, "bad_request")
+
+    if not 0 < len(text) <= MESSAGE_LIMIT:
+        raise ApiError(400, "bad_request")
+
+    async with _lock((user_id, "messages")):
+        sent = await database.pool.fetchval(
+            "SELECT COUNT(*) FROM app_messages WHERE user_id = $1 AND NOT from_admin "
+            "AND created_at > NOW() - INTERVAL '1 hour'", user_id
+        )
+
+        if sent >= MESSAGES_PER_HOUR:
+            raise ApiError(429, "too_many_messages")
+
+        await database.pool.execute(
+            "INSERT INTO app_messages (user_id, from_admin, body) VALUES ($1, FALSE, $2)", user_id, text
+        )
+
+    await push.notify_admins()
+
+    if notify_admin:
+        try:
+            await notify_admin(user_id, text)
+        except Exception:
+            # Xabar bazada: admin uni «📱 Ilova» → «💬 Murojaatlar» da baribir ko'radi
+            logger.exception("Dastur: talaba xabari Telegram'ga yetkazilmadi. ID: %s", user_id)
+
+    return web.json_response(await _messages(user_id))
 
 
 async def remove_account(request):
@@ -823,7 +1319,8 @@ async def background_round():
     rows = await database.pool.fetch("""
         SELECT a.user_id, a.site FROM app_accounts a JOIN app_users u ON u.id = a.user_id
         WHERE NOT a.auth_error
-          AND (u.trial_until > NOW() OR u.premium_until > NOW())
+          AND NOT EXISTS (SELECT 1 FROM app_blocked x WHERE x.login_hash = a.login_hash)
+          AND (u.trial_until > NOW() OR u.premium_until > NOW() OR """ + _BOT_UNTIL + """ IS NOT NULL)
           AND u.last_seen > NOW() - make_interval(days => $1)
           AND COALESCE(a.checked_at, '-infinity') < NOW() - make_interval(mins => $2)
         ORDER BY a.checked_at NULLS FIRST LIMIT 200
@@ -846,6 +1343,8 @@ async def background_round():
 async def background_loop():
     while True:
         try:
+            await sync_terms()
+
             if _now().hour in BACKGROUND_HOURS:
                 await background_round()
 
@@ -857,16 +1356,197 @@ async def background_loop():
         await asyncio.sleep(120)
 
 
+# ==========================================
+# 7. ADMIN UCHUN (botdagi «📱 Ilova» bo'limi va mobile_admin.py ishlatadi)
+# ==========================================
+
+_PAID = f"(COALESCE(u.premium_until > NOW(), FALSE) OR {_BOT_UNTIL} IS NOT NULL)"
+_TRIAL = f"(NOT {_PAID} AND u.trial_until > NOW())"
+_WAITING = """COALESCE((SELECT NOT m.from_admin FROM app_messages m WHERE m.user_id = u.id AND NOT m.broadcast ORDER BY m.id DESC LIMIT 1), FALSE)"""
+_BLOCKED = """EXISTS (SELECT 1 FROM app_blocked x JOIN app_accounts xa ON xa.login_hash = x.login_hash WHERE xa.user_id = u.id)"""
+_USER_KINDS = {"all": "TRUE", "paid": _PAID, "trial": _TRIAL, "free": f"NOT {_PAID} AND NOT {_TRIAL}", "waiting": _WAITING,
+               "blocked": _BLOCKED}
+
+
+async def admin_ready():
+    """Dastur jadvallari yaratilganmi (MOBILE_API hech qachon yoqilmagan bo'lsa — yo'q)."""
+
+    return bool(await database.pool.fetchval("SELECT to_regclass('app_messages') IS NOT NULL"))
+
+
+async def _admin_rows(where, *args):
+    """Talabalar: saytdagi ismi, loginlari va guruhi bilan. Parol hech qachon qaytarilmaydi."""
+
+    users = await database.pool.fetch(f"""
+        SELECT u.*, {_BOT_UNTIL} AS bot_until, {_PAID} AS paid, {_TRIAL} AS trial, {_WAITING} AS waiting,
+               {_BLOCKED} AS blocked FROM app_users u {where}
+    """, *args)
+    accounts = await database.pool.fetch(
+        "SELECT user_id, site, login_hash, encrypted_username, extra, auth_error, fetched_at FROM app_accounts "
+        "WHERE user_id = ANY($1::bigint[]) ORDER BY site DESC", [user["id"] for user in users]
+    )
+    result = []
+
+    for user in users:
+        sites = []
+
+        for account in accounts:
+            if account["user_id"] != user["id"]:
+                continue
+
+            try:
+                login = decrypt_text(account["encrypted_username"])
+            except (RuntimeError, ValueError):
+                login = "—"
+
+            extra = _json(account["extra"])
+            sites.append({"site": account["site"], "login": login, "name": extra.get("name") or "",
+                          "group": extra.get("group") or "", "auth_error": account["auth_error"],
+                          "fetched_at": account["fetched_at"], "login_hash": account["login_hash"]})
+
+        # Ismning to'liqrog'i (rus platformasida odatda familiyasi bilan)
+        name = max((site["name"] for site in sites), key=lambda value: len(value.split()), default="")
+        result.append({**dict(user), "sites": sites, "name": name or next((site["login"] for site in sites), "")})
+
+    return result
+
+
+async def admin_list(kind, offset, limit):
+    condition = _USER_KINDS.get(kind, "TRUE")
+    total = await database.pool.fetchval(f"SELECT COUNT(*) FROM app_users u WHERE {condition}")
+    rows = await _admin_rows(f"WHERE {condition} ORDER BY u.created_at DESC, u.id DESC OFFSET $1 LIMIT $2", offset, limit)
+
+    return rows, total
+
+
+async def admin_find(query, limit=20):
+    """Ism, login yoki ID bo'yicha (login shifrlangan, shuning uchun hammasi ochib solishtiriladi)."""
+
+    wanted = query.strip().lstrip("#").lower()
+
+    if not wanted:
+        return []
+
+    return [
+        row for row in await _admin_rows("ORDER BY u.created_at DESC")
+        if str(row["id"]) == wanted
+        or any(wanted in site["login"].lower() or wanted in site["name"].lower() for site in row["sites"])
+    ][:limit]
+
+
+async def admin_user(user_id):
+    await sync_bot_links()
+    rows = await _admin_rows("WHERE u.id = $1", user_id)
+
+    if not rows:
+        return None
+
+    row = rows[0]
+    row["telegram"] = await _telegram_of(row["sites"])
+
+    return row
+
+
+async def _telegram_of(sites):
+    """Shu universitet logini bilan botga ham ulangan odam(lar)."""
+
+    return [dict(row) for row in await database.pool.fetch(f"""
+        SELECT DISTINCT b.telegram_id, b.full_name, b.username, b.status, b.access_until, {_BOT_TERM} AS active
+        FROM app_bot_links l JOIN users b ON b.telegram_id = l.telegram_id
+        WHERE l.login_hash = ANY($1::text[]) ORDER BY b.telegram_id
+    """, [site["login_hash"] for site in sites])]
+
+
+async def admin_stats():
+    row = await database.pool.fetchrow(f"""
+        SELECT COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE u.created_at >= $1) AS new_today,
+               COUNT(*) FILTER (WHERE u.last_seen >= $1) AS seen_today,
+               COUNT(*) FILTER (WHERE u.last_seen >= NOW() - INTERVAL '7 days') AS seen_week,
+               COUNT(*) FILTER (WHERE {_PAID}) AS paid,
+               COUNT(*) FILTER (WHERE {_TRIAL}) AS trial,
+               COUNT(*) FILTER (WHERE {_WAITING}) AS waiting,
+               COUNT(*) FILTER (WHERE {_BLOCKED}) AS blocked
+        FROM app_users u
+    """, _now().replace(hour=0, minute=0, second=0, microsecond=0))
+    sites = await database.pool.fetch("""
+        SELECT site, COUNT(*) AS count, COUNT(*) FILTER (WHERE auth_error) AS broken FROM app_accounts GROUP BY site
+    """)
+
+    return {**dict(row), "sites": {item["site"]: item["count"] for item in sites},
+            "broken": sum(item["broken"] for item in sites), "push": push.enabled(), "phones": await push.phones()}
+
+
+async def admin_grant(user_id, period):
+    """
+    Premium berish (to'lov ham shuni chaqiradi): bepul hafta, ilovadagi yoki botdagi muddat tugamagan bo'lsa,
+    shuning ustiga qo'shiladi. Botda shu login ulangan bo'lsa, u yerda ham ochiladi.
+    """
+
+    async with database.pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT 1 FROM app_users WHERE id = $1 FOR UPDATE", user_id)
+            user = await conn.fetchrow(_USER, user_id)
+
+            if not user:
+                return None
+
+            current = max(filter(None, (user["trial_until"], user["premium_until"], user["bot_until"])))
+            until = access.compute_until(period, _now(), current) or _now() + timedelta(days=36500)
+
+            await conn.execute("UPDATE app_users SET premium_until = $2 WHERE id = $1", user_id, until)
+            await conn.execute("""
+                INSERT INTO app_paid (login_hash, paid_until, user_id, site, period)
+                SELECT login_hash, $2, user_id, site, $3 FROM app_accounts WHERE user_id = $1
+                ON CONFLICT (login_hash) DO UPDATE SET paid_until = EXCLUDED.paid_until, user_id = EXCLUDED.user_id,
+                    site = EXCLUDED.site, period = EXCLUDED.period
+            """, user_id, until, period)
+
+    await sync_terms()
+    await push.notify([user_id])
+
+    return until
+
+
+async def admin_messages(user_id, limit=10):
+    rows = await database.pool.fetch(
+        "SELECT id, from_admin, body, created_at, seen_at, broadcast FROM app_messages WHERE user_id = $1 ORDER BY id DESC LIMIT $2",
+        user_id, limit,
+    )
+
+    return list(reversed(rows))
+
+
+async def admin_reply(user_id, text):
+    """Javob ilovadagi suhbatga tushadi. False — talaba hisobini o'chirgan."""
+
+    sent = bool(await database.pool.fetchval("""
+        INSERT INTO app_messages (user_id, from_admin, body)
+        SELECT id, TRUE, $2 FROM app_users WHERE id = $1 RETURNING TRUE
+    """, user_id, text))
+
+    if sent:
+        await push.notify([user_id])
+
+    return sent
+
+
 def create_app():
+    import mobile_admin       # u ham shu modulni import qiladi
+
     app = web.Application(middlewares=[errors], client_max_size=16 * 1024)
     app.add_routes([
         web.get("/app/health", health),
         web.post("/app/login", login),
         web.get("/app/state", state),
         web.get("/app/results", results),
+        web.get("/app/messages", messages),
+        web.post("/app/messages", send_message),
+        web.post("/app/push", push_token),
         web.post("/app/logout", logout),
         web.delete("/app/site/{site}", remove_site),
         web.delete("/app/account", remove_account),
+        *mobile_admin.routes(),
     ])
 
     return app
@@ -879,6 +1559,7 @@ async def run():
 
     try:
         await prepare()
+        logger.info("Ilovaga push: %s.", "yoqilgan" if push.load_key() else "o'chiq (FIREBASE_KEY yo'q yoki noto'g'ri)")
         runner = web.AppRunner(create_app(), access_log=None)
         await runner.setup()
         port = int(os.getenv("PORT") or 8080)

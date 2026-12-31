@@ -180,6 +180,9 @@ EXTRA_TEXTS = {
         "offer_skip": "Kerak emas",
         "offer_later": "Yaxshi. Keyinroq kerak bo‘lsa, «🔐 Tizimga kirish/chiqish» tugmasi orqali ulanasiz.",
         "login_limit": "⚠️ Login yoki parol bir necha marta noto‘g‘ri kiritildi. Yarim soatdan keyin /start ni bosib, qayta urinib ko‘ring.",
+        "app_term": "⭐ Shu universitet logini bilan olingan obuna bu yerda ham ishlaydi: <b>{date}</b> gacha.\n\nObuna bitta, alohida to‘lash shart emas.",
+        "app_term_life": "⭐ Shu universitet logini bilan olingan obuna bu yerda ham ishlaydi. Muddati: <b>umrbod</b>.",
+        "trial_used": "✅ Universitet saytiga ulandingiz, lekin shu login bilan bepul hafta avval ishlatilgan.",
         "trial_started": (
             "🎁 <b>1 haftalik bepul foydalanish boshlandi!</b>\n"
             "🗓 {date} gacha\n\n"
@@ -462,6 +465,9 @@ EXTRA_TEXTS = {
         "offer_skip": "Не нужно",
         "offer_later": "Хорошо. Если понадобится, подключитесь позже кнопкой «🔐 Вход/выход».",
         "login_limit": "⚠️ Логин или пароль несколько раз введены неверно. Попробуйте снова через полчаса: нажмите /start.",
+        "app_term": "⭐ Подписка, оформленная на этот логин университета, работает и здесь: до <b>{date}</b>.\n\nПодписка одна: оплачивать отдельно не нужно.",
+        "app_term_life": "⭐ Подписка, оформленная на этот логин университета, работает и здесь. Срок: <b>бессрочно</b>.",
+        "trial_used": "✅ Вы подключились к сайту университета, но бесплатная неделя с этим логином уже использована.",
         "trial_started": (
             "🎁 <b>Началась бесплатная неделя!</b>\n"
             "🗓 До {date}\n\n"

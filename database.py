@@ -312,7 +312,7 @@ async def grant_access(telegram_id, until, period):
                 expiry_warned = FALSE,
                 trial_closed = FALSE,
                 -- Obunani uzaytirdi (pullik muddat): ofertaga rozilik shu payt (obuna xabarlarida yozilgan)
-                offer_accepted_at = CASE WHEN $3 <> '1w' THEN NOW() ELSE offer_accepted_at END,
+                offer_accepted_at = CASE WHEN $3 NOT IN ('1w', 'week') THEN NOW() ELSE offer_accepted_at END,
                 reminders_enabled = CASE WHEN left_reason IS NOT NULL THEN TRUE ELSE reminders_enabled END,
                 remind_minutes = CASE WHEN left_reason IS NOT NULL THEN 10 ELSE remind_minutes END,
                 morning_digest = CASE WHEN left_reason IS NOT NULL THEN FALSE ELSE morning_digest END,
@@ -441,6 +441,11 @@ async def add_login_failure(telegram_id):
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO login_failures (telegram_id) VALUES ($1)", telegram_id)
         await conn.execute("DELETE FROM login_failures WHERE failed_at < NOW() - INTERVAL '1 day'")
+
+
+async def end_access_allowed(telegram_id):
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval("SELECT status = 'approved' FROM users WHERE telegram_id = $1", telegram_id))
 
 
 async def end_access(telegram_id):
@@ -1356,7 +1361,18 @@ async def rotate_all_credentials():
                 rotate_text(row["encrypted_password"])
             )
 
-    return len(rows) + len(moodle_rows)
+        app_rows = []
+
+        # Mobil dastur hisoblari (jadval faqat MOBILE_API yoqilgan bo'lsa bor)
+        if await conn.fetchval("SELECT to_regclass('app_accounts') IS NOT NULL"):
+            app_rows = await conn.fetch("SELECT user_id, site, encrypted_username, encrypted_password FROM app_accounts")
+
+        for row in app_rows:
+            await conn.execute("""
+                UPDATE app_accounts SET encrypted_username = $3, encrypted_password = $4 WHERE user_id = $1 AND site = $2
+            """, row["user_id"], row["site"], rotate_text(row["encrypted_username"]), rotate_text(row["encrypted_password"]))
+
+    return len(rows) + len(moodle_rows) + len(app_rows)
 
 
 print("database.py yuklandi")
