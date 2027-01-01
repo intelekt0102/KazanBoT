@@ -207,6 +207,8 @@ Botda pullik muddati bor talaba (bir xil login) dasturda ham Premium bo'ladi. Da
 ### Push (`push.py`)
 
 Variables: `FIREBASE_KEY` — Firebase → Project settings → Service accounts → «Generate new private key» faylining TO'LIQ matni. Maxfiy: GitHub'ga yuklanmaydi.
+
+iPhone uchun: `APNS_KEY` — Apple Developer → Keys → APNs kaliti (.p8 fayli) matni, `APNS_KEY_ID`, `APNS_TEAM_ID`. Ular ham maxfiy. Bo'lmasa, Android push'i ishlayveradi, iPhone esa o'zi vaqti-vaqti bilan tekshiradi.
 Jadval o'zgarsa, admin yozsa yoki obuna o'zgarsa, server telefonni matnsiz xabar bilan uyg'otadi; ilova jadvalni o'zi oladi, xabarni ko'rsatadi va
 eslatmalarni ko'chiradi. Kalit bo'lmasa, ilova avvalgidek o'zi ~30 daqiqada bir tekshiradi. Holati: «📱 Ilova» → «📊 Statistika».
 
